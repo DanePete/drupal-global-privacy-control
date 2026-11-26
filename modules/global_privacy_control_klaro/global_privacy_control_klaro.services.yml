@@ -1,0 +1,2 @@
+parameters:
+  global_privacy_control_klaro.skip_procedural_hook_scan: true

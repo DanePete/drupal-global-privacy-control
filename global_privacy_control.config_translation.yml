@@ -1,0 +1,5 @@
+global_privacy_control.settings:
+  title: 'Global Privacy Control'
+  base_route_name: global_privacy_control.settings
+  names:
+    - global_privacy_control.settings

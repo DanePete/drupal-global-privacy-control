@@ -1,0 +1,14 @@
+# Made a dependency of cookies/cookiesjsr.conf, so it is present wherever the
+# COOKiES widget is, and its listener exists before the deferred cookiesjsr
+# preloader fires its first consent event.
+adapter:
+  header: true
+  js:
+    js/gpc-cookies.js: {}
+  css:
+    component:
+      css/gpc-cookies.css: {}
+  dependencies:
+    - core/drupal
+    - core/drupalSettings
+    - global_privacy_control/signal

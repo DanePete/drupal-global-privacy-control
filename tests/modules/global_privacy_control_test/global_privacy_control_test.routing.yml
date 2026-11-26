@@ -1,0 +1,8 @@
+global_privacy_control_test.server_signal:
+  path: '/gpc-test/server-signal'
+  defaults:
+    _controller: '\Drupal\global_privacy_control_test\Controller\ServerSignalController'
+    _title: 'Server signal'
+  requirements:
+    # Test-only route; the tests request it anonymously on purpose.
+    _access: 'TRUE'

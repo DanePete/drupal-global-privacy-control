@@ -1,0 +1,3 @@
+global_privacy_control_klaro.settings:
+  type: global_privacy_control.adapter_settings
+  label: 'Global Privacy Control: Klaro settings'

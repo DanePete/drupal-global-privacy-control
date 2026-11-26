@@ -1,0 +1,58 @@
+parameters:
+  global_privacy_control.skip_procedural_hook_scan: true
+
+services:
+  _defaults:
+    autowire: true
+
+  logger.channel.global_privacy_control:
+    parent: logger.channel_base
+    arguments: ['global_privacy_control']
+    autowire: false
+
+  plugin.manager.global_privacy_control.adapter:
+    class: Drupal\global_privacy_control\GpcAdapterManager
+    parent: default_plugin_manager
+    autowire: false
+  Drupal\global_privacy_control\GpcAdapterManager: '@plugin.manager.global_privacy_control.adapter'
+
+  cache_context.gpc_signal:
+    class: Drupal\global_privacy_control\Cache\Context\GpcSignalCacheContext
+    tags:
+      - { name: cache.context }
+
+  global_privacy_control.request_signal:
+    class: Drupal\global_privacy_control\RequestSignal
+  Drupal\global_privacy_control\RequestSignalInterface: '@global_privacy_control.request_signal'
+
+  global_privacy_control.account_opt_out:
+    class: Drupal\global_privacy_control\AccountOptOut
+  Drupal\global_privacy_control\AccountOptOutInterface: '@global_privacy_control.account_opt_out'
+
+  global_privacy_control.client_settings:
+    class: Drupal\global_privacy_control\ClientSettings
+  Drupal\global_privacy_control\ClientSettings: '@global_privacy_control.client_settings'
+
+  global_privacy_control.notice_builder:
+    class: Drupal\global_privacy_control\NoticeBuilder
+  Drupal\global_privacy_control\NoticeBuilder: '@global_privacy_control.notice_builder'
+
+  global_privacy_control.status_checker:
+    class: Drupal\global_privacy_control\Status\StatusChecker
+  Drupal\global_privacy_control\Status\StatusChecker: '@global_privacy_control.status_checker'
+
+  global_privacy_control.account_opt_out_subscriber:
+    class: Drupal\global_privacy_control\EventSubscriber\AccountOptOutSubscriber
+    tags:
+      - { name: event_subscriber }
+
+  global_privacy_control.page_cache_response_policy:
+    class: Drupal\global_privacy_control\PageCache\SignalResponsePolicy
+    autowire: false
+    tags:
+      - { name: page_cache_response_policy }
+
+  global_privacy_control.vary_subscriber:
+    class: Drupal\global_privacy_control\EventSubscriber\VarySubscriber
+    tags:
+      - { name: event_subscriber }

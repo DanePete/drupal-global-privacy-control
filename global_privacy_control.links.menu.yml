@@ -1,0 +1,5 @@
+global_privacy_control.settings:
+  title: 'Global Privacy Control'
+  description: 'Honor the Global Privacy Control opt-out signal.'
+  route_name: global_privacy_control.settings
+  parent: system.admin_config_system

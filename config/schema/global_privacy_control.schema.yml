@@ -1,0 +1,128 @@
+global_privacy_control.settings:
+  type: config_object
+  label: 'Global Privacy Control settings'
+  constraints:
+    FullyValidatable: ~
+  mapping:
+    enabled:
+      type: boolean
+      label: 'Honor the Global Privacy Control signal'
+    consent_mode:
+      type: mapping
+      label: 'Google Consent Mode'
+      mapping:
+        enabled:
+          type: boolean
+          label: 'Deny Consent Mode signals for opted-out visitors'
+        data_layer:
+          type: string
+          label: 'Data layer name'
+          constraints:
+            NotBlank: []
+            Length:
+              max: 64
+            # The name is written into JavaScript as a property of window, so
+            # it must be a plain identifier.
+            Regex:
+              pattern: '/^[A-Za-z_$][A-Za-z0-9_$]*$/'
+              message: 'The data layer name must be a JavaScript identifier: letters, digits, _ and $, not starting with a digit.'
+        types:
+          type: sequence
+          label: 'Consent types to deny'
+          sequence:
+            type: string
+            label: 'Consent type'
+            constraints:
+              Choice:
+                choices:
+                  - ad_storage
+                  - ad_user_data
+                  - ad_personalization
+                  - analytics_storage
+        ads_data_redaction:
+          type: boolean
+          label: 'Redact ad click identifiers'
+        restricted_data_processing:
+          type: boolean
+          label: 'Turn on restricted data processing'
+    notice:
+      type: mapping
+      label: 'Status notice'
+      mapping:
+        enabled:
+          type: boolean
+          label: 'Show the status notice'
+        placement:
+          type: string
+          label: 'Placement'
+          constraints:
+            Choice:
+              choices:
+                - page_bottom
+                - block
+        honored_text:
+          type: label
+          label: 'Text when the opt-out is honored'
+          constraints:
+            Length:
+              max: 255
+        partial_text:
+          type: label
+          label: 'Text when some services were allowed anyway'
+          constraints:
+            Length:
+              max: 255
+        manage_text:
+          type: label
+          label: 'Button text for opening the consent manager'
+          constraints:
+            Length:
+              max: 128
+    account:
+      type: mapping
+      label: 'Signed-in visitors'
+      mapping:
+        enabled:
+          type: boolean
+          label: 'Record the opt-out on the user account'
+    well_known:
+      type: mapping
+      label: 'Well-known resource'
+      mapping:
+        enabled:
+          type: boolean
+          label: 'Serve /.well-known/gpc.json'
+        last_update:
+          type: string
+          label: 'Last updated'
+          constraints:
+            # Empty, or an RFC 3339 full-date as the GPC specification requires.
+            Regex:
+              pattern: '/^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$/'
+              message: 'Enter the date as YYYY-MM-DD.'
+
+global_privacy_control.adapter_settings:
+  type: config_object
+  label: 'Global Privacy Control consent manager adapter settings'
+  constraints:
+    FullyValidatable: ~
+  mapping:
+    services:
+      type: sequence
+      label: 'Services that sell, share or target advertising'
+      sequence:
+        type: string
+        label: 'Service ID'
+        constraints:
+          NotBlank: []
+    groups:
+      type: sequence
+      label: 'Groups whose services sell, share or target advertising'
+      sequence:
+        type: string
+        label: 'Group ID'
+        constraints:
+          NotBlank: []
+    allow_explicit_opt_in:
+      type: boolean
+      label: 'Allow explicit per-service opt-in after a notice'

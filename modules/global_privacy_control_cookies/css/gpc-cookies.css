@@ -1,0 +1,16 @@
+/**
+ * @file
+ * The note under a COOKiES service that Global Privacy Control keeps off.
+ *
+ * The widget is rendered by React, which owns its markup; the note is drawn
+ * from an attribute so that no foreign element is inserted into React's tree.
+ * The switch itself carries the same text as aria-description.
+ */
+
+#cookiesjsr .cookiesjsr-service--description[data-gpc-note]::after {
+  display: block;
+  margin-top: 0.25em;
+  content: attr(data-gpc-note);
+  font-size: 0.875em;
+  font-style: italic;
+}

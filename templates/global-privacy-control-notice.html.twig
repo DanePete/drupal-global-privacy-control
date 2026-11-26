@@ -1,0 +1,34 @@
+{#
+/**
+ * @file
+ * The Global Privacy Control status notice.
+ *
+ * Rendered hidden for every visitor and revealed by gpc.js only for visitors
+ * who are opted out, so the page stays the same in every cache.
+ *
+ * Available variables:
+ * - honored_text: Shown when the opt-out is honored.
+ * - partial_text: Shown instead when the visitor allowed some services anyway.
+ * - manage_text: Label of the button that opens the consent manager; the
+ *   button appears only when an adapter can open its dialog.
+ * - attributes: HTML attributes for the wrapper.
+ *
+ * gpc.js finds the parts by their data attributes, so an override keeps
+ * them: data-gpc-notice on the wrapper (with hidden), data-gpc-notice-honored
+ * and data-gpc-notice-partial on the two texts, data-gpc-notice-manage on the
+ * button and data-gpc-notice-live on the live region. A part left out is
+ * simply not shown or announced; enforcement never depends on the notice.
+ *
+ * @ingroup themeable
+ */
+#}
+<div{{ attributes.addClass('gpc-notice') }} data-gpc-notice hidden>
+  <p class="gpc-notice__text" data-gpc-notice-honored>{{ honored_text }}</p>
+  {% if partial_text %}
+    <p class="gpc-notice__text" data-gpc-notice-partial hidden>{{ partial_text }}</p>
+  {% endif %}
+  {% if manage_text %}
+    <button type="button" class="gpc-notice__manage" data-gpc-notice-manage hidden>{{ manage_text }}</button>
+  {% endif %}
+  <span class="visually-hidden" aria-live="polite" data-gpc-notice-live></span>
+</div>

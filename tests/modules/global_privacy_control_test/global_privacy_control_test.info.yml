@@ -1,0 +1,7 @@
+name: 'Global Privacy Control test'
+type: module
+description: 'Simulates the GPC signal and fake trackers for tests.'
+package: Testing
+core_version_requirement: ^11.3 || ^12
+dependencies:
+  - global_privacy_control:global_privacy_control

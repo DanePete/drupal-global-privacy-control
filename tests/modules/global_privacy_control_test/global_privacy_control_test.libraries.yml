@@ -1,0 +1,38 @@
+acme_ads:
+  js:
+    js/acme-ads.js: {}
+northwind_stats:
+  js:
+    js/northwind-stats.js: {}
+# Mimics a COOKiES service module: starts knocked-out scripts on consent.
+cookies_activation:
+  header: true
+  js:
+    js/cookies-activation.js: {}
+fake_gtag:
+  header: true
+  js:
+    js/fake-gtag.js: {}
+# Simulates a Klaro release whose event API was renamed: replaces window.klaro
+# with a copy that lacks addEventListener, after klaro-js and before Drupal's
+# behaviors run.
+klaro_drift:
+  js:
+    js/klaro-drift.js:
+      attributes:
+        defer: true
+      preprocess: false
+  dependencies:
+    - klaro/library
+# Simulates an EU Cookie Compliance release with a renamed namespace, as the
+# adapter sees it: hidden just before the adapter runs, back just after.
+eucc_hide:
+  js:
+    js/eucc-hide.js: {}
+  dependencies:
+    - eu_cookie_compliance/eu_cookie_compliance
+eucc_restore:
+  js:
+    js/eucc-restore.js: {}
+  dependencies:
+    - global_privacy_control_eu_cookie_compliance/adapter

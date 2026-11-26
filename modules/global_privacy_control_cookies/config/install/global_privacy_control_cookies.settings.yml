@@ -1,0 +1,4 @@
+services: {  }
+groups:
+  - marketing
+allow_explicit_opt_in: false

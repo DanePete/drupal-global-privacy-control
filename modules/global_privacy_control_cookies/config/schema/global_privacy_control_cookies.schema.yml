@@ -1,0 +1,3 @@
+global_privacy_control_cookies.settings:
+  type: global_privacy_control.adapter_settings
+  label: 'Global Privacy Control: COOKiES settings'

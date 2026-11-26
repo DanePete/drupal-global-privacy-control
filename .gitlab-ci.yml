@@ -1,0 +1,42 @@
+################
+# Drupal GitLab CI template for contributed projects.
+#
+# Docs: https://project.pages.drupalcode.org/gitlab_templates/
+################
+include:
+  - project: $_GITLAB_TEMPLATES_REPO
+    ref: $_GITLAB_TEMPLATES_REF
+    file:
+      - '/includes/include.drupalci.main.yml'
+      - '/includes/include.drupalci.variables.yml'
+      - '/includes/include.drupalci.workflows.yml'
+
+variables:
+  OPT_IN_TEST_NEXT_MAJOR: '1'
+  OPT_IN_TEST_PREVIOUS_MINOR: '1'
+  OPT_IN_TEST_MAX_PHP: '1'
+  OPT_IN_TEST_DRUPAL_CMS: '1'
+  # The adapters' consent managers are test-only dependencies; let them
+  # install against the next core major so the core module is tested there.
+  _LENIENT_ALLOW_LIST: 'cookies,eu_cookie_compliance,klaro'
+
+# Run the tests on every database engine Drupal supports. The module uses the
+# database API only; this keeps it honest. The values are gitlab_templates'
+# semantic labels (includes/include.drupalci.hidden-variables.yml), so the
+# versions follow core's supported ranges without edits here. The matrix
+# applies to this "phpunit" job only: the previous-minor, next-major and
+# max-PHP jobs extend .phpunit-base and run on the default database, which is
+# enough for what they check. On the next major, the EU Cookie Compliance and
+# COOKiES tests skip themselves, saying why, until those modules have
+# releases that install there.
+phpunit:
+  parallel:
+    matrix:
+      - _TARGET_DB_TYPE: '$MYSQL_PERCONA_MARIADB'
+        _TARGET_DB_VERSION: '$CORE_MYSQL_TEST_DEFAULT'
+      - _TARGET_DB_TYPE: 'mariadb'
+        _TARGET_DB_VERSION: '$CORE_MARIADB_MIN'
+      - _TARGET_DB_TYPE: '$POSTGRESQL'
+        _TARGET_DB_VERSION: '$CORE_PGSQL_MIN'
+      - _TARGET_DB_TYPE: '$SQLITE'
+        _TARGET_DB_VERSION: '$CORE_SQLITE_MIN'

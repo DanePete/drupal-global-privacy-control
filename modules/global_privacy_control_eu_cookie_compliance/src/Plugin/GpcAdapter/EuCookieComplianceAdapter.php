@@ -1,0 +1,181 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\global_privacy_control_eu_cookie_compliance\Plugin\GpcAdapter;
+
+use Drupal\Core\Extension\Requirement\RequirementSeverity;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\global_privacy_control\Attribute\GpcAdapter;
+use Drupal\global_privacy_control\GpcAdapterBase;
+use Drupal\global_privacy_control\Status\StatusItem;
+
+/**
+ * Applies the GPC opt-out to EU Cookie Compliance categories.
+ *
+ * EU Cookie Compliance consents per cookie category (cookie_category config
+ * entities) and blocks the scripts listed in its "Disabled JavaScripts"
+ * setting, each optionally tagged with a category. Scripts without a category
+ * are the only kind in its non-category consent methods, so they are offered
+ * as one more choice.
+ */
+#[GpcAdapter(
+  id: 'eu_cookie_compliance',
+  label: new TranslatableMarkup('EU Cookie Compliance'),
+  consent_module: 'eu_cookie_compliance',
+  weight: 10,
+)]
+final class EuCookieComplianceAdapter extends GpcAdapterBase {
+
+  /**
+   * The choice that stands for scripts without a category.
+   */
+  public const UNCATEGORIZED = '_uncategorized';
+
+  /**
+   * Loads the cookie categories, in EU Cookie Compliance's order.
+   *
+   * @return array<string, \Drupal\Core\Config\Entity\ConfigEntityInterface>
+   *   Categories keyed by ID.
+   */
+  protected function loadCategories(): array {
+    return $this->loadConfigEntities('cookie_category');
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getServiceLabel(): TranslatableMarkup {
+    return $this->t('Cookie categories');
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getServiceOptions(): array {
+    // Categories in use first, then disabled ones.
+    $enabled = [];
+    $disabled = [];
+    foreach ($this->loadCategories() as $id => $category) {
+      $label = (string) $category->label();
+      if ($category->status()) {
+        $enabled[$id] = $label;
+      }
+      else {
+        $disabled[$id] = (string) $this->t('@label (disabled)', ['@label' => $label]);
+      }
+    }
+    $uncategorized = [static::UNCATEGORIZED => (string) $this->t('Blocked scripts without a category (every blocked script when the consent method has no categories)')];
+    return $enabled + $disabled + $uncategorized;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getGroupOptions(): array {
+    return [];
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function getServiceMembership(): array {
+    $membership = array_fill_keys(array_keys($this->loadCategories()), []);
+    $membership[static::UNCATEGORIZED] = [];
+    return $membership;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function getConsentManagerCacheTags(): array {
+    return ['config:cookie_category_list', 'config:eu_cookie_compliance.settings'];
+  }
+
+  /**
+   * Returns the categories that "Disabled JavaScripts" assigns scripts to.
+   *
+   * @return array<string, int>
+   *   Script counts keyed by category ID; scripts without one are counted
+   *   under UNCATEGORIZED.
+   */
+  protected function blockedScriptCategories(): array {
+    $lines = preg_split('/\R/', (string) $this->configFactory->get('eu_cookie_compliance.settings')->get('disabled_javascripts')) ?: [];
+    $counts = [];
+    foreach ($lines as $line) {
+      $line = trim(urldecode($line));
+      if ($line === '') {
+        continue;
+      }
+      // Same rule as EU Cookie Compliance's parser: a prefix before the first
+      // colon is a category, unless the line is an http(s) URL.
+      $parts = explode(':', $line);
+      $category = static::UNCATEGORIZED;
+      if (count($parts) > 1 && (count($parts) > 2 || !in_array($parts[0], ['http', 'https'], TRUE))) {
+        $category = $parts[0];
+      }
+      $counts[$category] = ($counts[$category] ?? 0) + 1;
+    }
+    return $counts;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function checkConsentManager(array $blocked): array {
+    $items = [];
+    $method = (string) $this->configFactory->get('eu_cookie_compliance.settings')->get('method');
+    $categories_selected = array_values(array_diff($blocked, [static::UNCATEGORIZED]));
+
+    if ($method !== 'categories' && $categories_selected !== [] && !in_array(static::UNCATEGORIZED, $blocked, TRUE)) {
+      $items[] = new StatusItem(
+        'adapter_eu_cookie_compliance_method',
+        $this->t('Global Privacy Control: EU Cookie Compliance'),
+        $this->t('Categories not in use'),
+        RequirementSeverity::Error,
+        $this->t('The consent method is "@method", which does not use cookie categories, but only categories are selected. Every blocked script is uncategorized in this method; select "Blocked scripts without a category".', ['@method' => $method]),
+      );
+    }
+
+    $scripts = $this->blockedScriptCategories();
+    if ($scripts === []) {
+      $items[] = new StatusItem(
+        'adapter_eu_cookie_compliance_scripts',
+        $this->t('Global Privacy Control: EU Cookie Compliance scripts'),
+        $this->t('No scripts blocked'),
+        RequirementSeverity::Warning,
+        $this->t('EU Cookie Compliance\'s "Disabled JavaScripts" list is empty. GPC can only keep off scripts that EU Cookie Compliance blocks, so add the tracking scripts there with their category.'),
+      );
+    }
+    else {
+      $empty = array_values(array_filter($blocked, static fn (string $id): bool => !isset($scripts[$id])));
+      if ($empty !== []) {
+        $items[] = new StatusItem(
+          'adapter_eu_cookie_compliance_empty_categories',
+          $this->t('Global Privacy Control: EU Cookie Compliance scripts'),
+          $this->t('Selections without scripts'),
+          RequirementSeverity::Info,
+          $this->t('No script in "Disabled JavaScripts" belongs to these selections, so selecting them has no effect yet: @ids.', ['@ids' => implode(', ', $empty)]),
+        );
+      }
+    }
+
+    $required = [];
+    foreach ($this->loadCategories() as $id => $category) {
+      if (in_array($id, $blocked, TRUE) && $category->get('checkbox_default_state') === 'required') {
+        $required[] = (string) $category->label();
+      }
+    }
+    if ($required !== []) {
+      $items[] = new StatusItem(
+        'adapter_eu_cookie_compliance_required',
+        $this->t('Global Privacy Control: EU Cookie Compliance required categories'),
+        $this->t('Overridden for GPC visitors'),
+        RequirementSeverity::Warning,
+        $this->t('These categories are "required" in EU Cookie Compliance but also selected as sale, sharing or targeted advertising, so GPC visitors get them switched off: @labels.', ['@labels' => implode(', ', $required)]),
+      );
+    }
+    return $items;
+  }
+
+}

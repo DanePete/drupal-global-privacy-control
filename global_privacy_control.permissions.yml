@@ -1,0 +1,6 @@
+administer global privacy control:
+  title: 'Administer Global Privacy Control'
+  description: 'Choose which consent services count as sale, sharing or targeted advertising, and configure the status notice, Consent Mode and the well-known resource.'
+  # It can switch off a legal obligation site-wide and sets the text every
+  # GPC visitor reads.
+  restrict access: true

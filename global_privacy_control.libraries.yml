@@ -1,0 +1,16 @@
+# Runs synchronously in <head>: it must decide before any deferred consent
+# library or Google tag runs. Small and dependency-light on purpose.
+signal:
+  header: true
+  js:
+    js/gpc.js: {}
+  dependencies:
+    - core/drupal
+    - core/drupalSettings
+
+notice:
+  css:
+    component:
+      css/gpc-notice.css: {}
+  dependencies:
+    - global_privacy_control/signal

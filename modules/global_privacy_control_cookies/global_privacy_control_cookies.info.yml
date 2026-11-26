@@ -1,0 +1,9 @@
+name: 'Global Privacy Control: COOKiES'
+type: module
+description: 'Keeps the COOKiES services you choose off for visitors who send the Global Privacy Control signal.'
+package: Privacy
+core_version_requirement: ^11.3 || ^12
+configure: global_privacy_control.settings
+dependencies:
+  - global_privacy_control:global_privacy_control
+  - cookies:cookies

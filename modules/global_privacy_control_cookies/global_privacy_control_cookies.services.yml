@@ -1,0 +1,2 @@
+parameters:
+  global_privacy_control_cookies.skip_procedural_hook_scan: true

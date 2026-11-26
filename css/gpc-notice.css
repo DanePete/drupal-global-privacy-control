@@ -1,0 +1,46 @@
+/**
+ * @file
+ * The Global Privacy Control status notice.
+ *
+ * Inherits the theme's colors and type so it reads as part of the page, not
+ * as an overlay: California allows a status display, not a pop-up.
+ */
+
+.gpc-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin: 1rem auto;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.gpc-notice[hidden],
+.gpc-notice [hidden] {
+  display: none;
+}
+
+.gpc-notice__text {
+  margin: 0;
+}
+
+.gpc-notice__manage {
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  background: transparent;
+  font: inherit;
+}
+
+.gpc-notice__manage:hover {
+  text-decoration: underline;
+}
+
+.gpc-notice__manage:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}

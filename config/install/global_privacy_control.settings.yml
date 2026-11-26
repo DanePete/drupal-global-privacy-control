@@ -1,0 +1,22 @@
+langcode: en
+enabled: true
+consent_mode:
+  enabled: true
+  data_layer: dataLayer
+  types:
+    - ad_storage
+    - ad_user_data
+    - ad_personalization
+  ads_data_redaction: true
+  restricted_data_processing: true
+notice:
+  enabled: false
+  placement: page_bottom
+  honored_text: 'Opt-Out Request Honored'
+  partial_text: 'Opt-Out Request Honored, except for services you allowed'
+  manage_text: 'Manage privacy preferences'
+account:
+  enabled: true
+well_known:
+  enabled: false
+  last_update: ''

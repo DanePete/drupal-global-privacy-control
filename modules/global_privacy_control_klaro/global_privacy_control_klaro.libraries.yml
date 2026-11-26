@@ -1,0 +1,9 @@
+# Made a dependency of klaro/klaro, so it is output before klaro.drupal.js and
+# runs, synchronously, before Drupal.behaviors.klaro creates Klaro's manager.
+adapter:
+  js:
+    js/gpc-klaro.js: {}
+  dependencies:
+    - core/drupal
+    - core/drupalSettings
+    - global_privacy_control/signal

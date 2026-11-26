@@ -1,0 +1,4 @@
+services: {  }
+groups:
+  - advertising
+allow_explicit_opt_in: false

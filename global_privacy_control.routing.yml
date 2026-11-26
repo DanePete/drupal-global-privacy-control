@@ -1,0 +1,29 @@
+global_privacy_control.settings:
+  path: '/admin/config/system/global-privacy-control'
+  defaults:
+    _form: '\Drupal\global_privacy_control\Form\SettingsForm'
+    _title: 'Global Privacy Control'
+  requirements:
+    _permission: 'administer global privacy control'
+
+global_privacy_control.well_known:
+  path: '/.well-known/gpc.json'
+  defaults:
+    _controller: '\Drupal\global_privacy_control\Controller\WellKnownController'
+  methods: [GET, HEAD]
+  requirements:
+    # Public by design: the GPC specification publishes this resource to every
+    # user agent. It holds no personal data and is the same for every visitor.
+    _access: 'TRUE'
+  options:
+    _maintenance_access: TRUE
+
+global_privacy_control.policy:
+  path: '/global-privacy-control/policy.json'
+  defaults:
+    _controller: '\Drupal\global_privacy_control\Controller\PolicyController'
+  methods: [GET, HEAD]
+  requirements:
+    # Public by design: the same data is in drupalSettings on every page, for
+    # every visitor; this serves it to front ends that cannot read that.
+    _access: 'TRUE'

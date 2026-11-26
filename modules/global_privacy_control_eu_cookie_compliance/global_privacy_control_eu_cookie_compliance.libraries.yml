@@ -1,0 +1,14 @@
+# Attached after EU Cookie Compliance's own library on the pages where that
+# module shows its banner. It runs straight after eu_cookie_compliance.js and
+# before document ready, where that script first loads blocked scripts.
+adapter:
+  js:
+    js/gpc-eu-cookie-compliance.js: {}
+  css:
+    component:
+      css/gpc-eu-cookie-compliance.css: {}
+  dependencies:
+    - core/drupal
+    - core/drupalSettings
+    - eu_cookie_compliance/eu_cookie_compliance
+    - global_privacy_control/signal

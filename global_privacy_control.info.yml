@@ -1,0 +1,6 @@
+name: 'Global Privacy Control'
+type: module
+description: 'Honors the Global Privacy Control opt-out signal in consent managers, Google Consent Mode and /.well-known/gpc.json.'
+package: Privacy
+core_version_requirement: ^11.3 || ^12
+configure: global_privacy_control.settings

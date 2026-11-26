@@ -1,0 +1,11 @@
+/**
+ * @file
+ * The note beside a category that Global Privacy Control keeps off.
+ */
+
+.gpc-eucc-note {
+  display: block;
+  margin-top: 0.25em;
+  font-size: 0.875em;
+  font-style: italic;
+}

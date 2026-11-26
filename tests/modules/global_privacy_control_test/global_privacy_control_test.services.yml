@@ -1,0 +1,2 @@
+parameters:
+  global_privacy_control_test.skip_procedural_hook_scan: true
