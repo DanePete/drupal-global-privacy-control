@@ -142,12 +142,41 @@ abstract class GpcJavascriptTestBase extends WebDriverTestBase {
    *   The tracker's script file name.
    */
   protected function assertTrackerBlocked(string $tracker, string $file): void {
-    $this->assertNotContains($tracker, $this->trackersThatRan(), "The $tracker tracker did not run.");
+    $this->assertNotContains($tracker, $this->trackersThatRan(), "The $tracker tracker did not run. Page state: " . $this->pageState());
     $released = $this->getSession()->evaluateScript(sprintf(
       'Array.prototype.filter.call(document.querySelectorAll("script[src]"), function (s) { return s.src.indexOf(%s) !== -1 && (s.type === "" || s.type === "text/javascript"); }).length',
       json_encode($file),
     ));
     $this->assertSame(0, $released, "No executable copy of $file was inserted.");
+  }
+
+  /**
+   * Describes the signal, the adapters and the scripts on the current page.
+   *
+   * Failure messages carry it, so a failure on CI, where the browser output
+   * is not at hand, still says what the page saw.
+   *
+   * @return string
+   *   JSON.
+   */
+  protected function pageState(): string {
+    $state = $this->getSession()->evaluateScript('(function () {
+      var gpc = window.Drupal && Drupal.globalPrivacyControl;
+      return JSON.stringify({
+        signal: navigator.globalPrivacyControl === true,
+        optedOut: !!(gpc && gpc.optedOut),
+        blocked: gpc && gpc.blocked ? {eu_cookie_compliance: gpc.blocked("eu_cookie_compliance"), klaro: gpc.blocked("klaro"), cookies: gpc.blocked("cookies")} : null,
+        applied: document.documentElement.getAttribute("data-gpc-applied"),
+        adapterError: document.documentElement.getAttribute("data-gpc-adapter-error"),
+        baseUrl: window.drupalSettings && drupalSettings.path ? drupalSettings.path.baseUrl : null,
+        euccSettings: !!(window.drupalSettings && drupalSettings.eu_cookie_compliance),
+        loaderType: typeof window.euCookieComplianceLoadScripts,
+        trackers: window.gpcTestTrackers || [],
+        scripts: Array.prototype.map.call(document.querySelectorAll("script[src]"), function (s) { return s.getAttribute("src").replace(/\\?.*$/, "") + (s.defer ? " (defer)" : ""); }),
+        userAgent: navigator.userAgent
+      });
+    })()');
+    return is_string($state) ? $state : 'unavailable';
   }
 
   /**
