@@ -57,14 +57,11 @@ information, see
 [Installing Drupal Modules](https://www.drupal.org/docs/extending-drupal/installing-drupal-modules).
 
 ```bash
-composer require 'drupal/global_privacy_control:^1.0@beta'
+composer require drupal/global_privacy_control
 drush en global_privacy_control
 # Then the adapter for your consent manager, for example:
 drush en global_privacy_control_klaro
 ```
-
-While only beta releases exist, Composer needs the `@beta` flag shown above;
-from 1.0.0 on, `composer require drupal/global_privacy_control` is enough.
 
 ## Configuration
 
@@ -365,6 +362,24 @@ them: escape them before putting them into HTML.
     those).
   - The EU Cookie Compliance consent method has no categories while only
     categories are selected.
+- **The site is installed in a subdirectory (for example `/web/`), and the
+  status report says EU Cookie Compliance's scripts load anyway or are never
+  loaded.** EU Cookie Compliance 1.29 puts the base path in front of what it
+  reads from "Disabled JavaScripts". On such a site:
+  - a local script attached by a library (most are) is not held back. It
+    loads for every visitor before consent, so this module cannot keep it
+    off for visitors who send the signal either;
+  - a category gains the path (`web/marketing`), so its scripts are never
+    loaded, even after consent;
+  - only full URLs without a category work as configured.
+
+  This module does not remove those scripts itself: on such a site they
+  would then never load for anyone, which the site did not ask for. It
+  reports the problem instead, as an error when a script you selected still
+  loads. The fix belongs in EU Cookie Compliance; until it is fixed, run the
+  site at the web root or use another consent manager. The check reads EU
+  Cookie Compliance's own parser, so the warning goes away when it is fixed.
+  Sites at the web root are not affected.
 - **Nothing happens in Chrome.** Chrome has no built-in GPC setting. Use an
   extension that sets it, or Firefox, Brave or DuckDuckGo.
 - **`/.well-known/gpc.json` returns 404.** It is switched off in the
@@ -441,6 +456,3 @@ until the session ends or the browser closes; nothing reads them then.
 ## Maintainers
 
 - Dane Petersen - [deadnorth](https://www.drupal.org/u/deadnorth)
-
-This module is developed with AI assistance, and reviewed and tested by the
-maintainer.

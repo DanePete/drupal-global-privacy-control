@@ -229,6 +229,29 @@ final class AdapterTest extends KernelTestBase {
     $this->assertArrayNotHasKey('adapter_eu_cookie_compliance_scripts', $findings);
     $this->assertStringContainsString('essential', (string) $findings['adapter_eu_cookie_compliance_empty_categories']->description);
 
+    // On a site in a subdirectory, what EU Cookie Compliance misreads is
+    // reported: an error when a selected script is not held back.
+    $this->assertArrayNotHasKey('adapter_eu_cookie_compliance_base_path', $findings, 'Nothing is misread at the web root.');
+    $GLOBALS['base_path'] = '/web/';
+    $finding = $this->byId($adapter->checkStatus())['adapter_eu_cookie_compliance_base_path'];
+    $this->assertSame(RequirementSeverity::Error, $finding->severity);
+    $this->assertSame('Selected scripts load anyway', (string) $finding->value);
+    $description = (string) $finding->description;
+    $this->assertStringContainsString('(/web/)', $description);
+    $this->assertStringContainsString('including visitors who send the signal: modules/acme/ads.js.', $description);
+    $this->assertStringContainsString('never loaded, even after consent: marketing.', $description);
+    $this->assertStringNotContainsString('cdn.example.test', $description, 'Full URLs are held back and named correctly.');
+
+    // Outside the selections it is a warning, and URLs alone are read right.
+    $this->config('eu_cookie_compliance.settings')->set('disabled_javascripts', "analytics:modules/acme/stats.js")->save();
+    $this->assertSame(RequirementSeverity::Warning, $this->byId($adapter->checkStatus())['adapter_eu_cookie_compliance_base_path']->severity);
+    $this->config('eu_cookie_compliance.settings')->set('disabled_javascripts', "https://cdn.example.test/tag.js")->save();
+    $this->assertArrayNotHasKey('adapter_eu_cookie_compliance_base_path', $this->byId($adapter->checkStatus()));
+    $GLOBALS['base_path'] = '/';
+    $this->config('eu_cookie_compliance.settings')
+      ->set('disabled_javascripts', "marketing:modules/acme/ads.js\r\nhttps://cdn.example.test/tag.js\r\n\r\nmarketing:https://cdn.example.test/pixel.js")
+      ->save();
+
     // Categories in a method that has none is an error.
     $this->config('eu_cookie_compliance.settings')->set('method', 'opt_in')->save();
     $findings = $this->byId($adapter->checkStatus());

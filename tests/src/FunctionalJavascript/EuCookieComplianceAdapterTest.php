@@ -29,6 +29,15 @@ final class EuCookieComplianceAdapterTest extends GpcJavascriptTestBase {
    */
   protected function setUp(): void {
     static::skipWithoutConsentManager('eu_cookie_compliance');
+    // On a site in a subdirectory, EU Cookie Compliance 1.29 neither holds
+    // back library scripts nor releases categorized ones (README,
+    // "Troubleshooting"), so there is nothing for the adapter to gate.
+    // EuCookieComplianceBasePathTest checks what the status report says
+    // about such a site against what it loads.
+    $base_path = trim((string) parse_url((string) getenv('SIMPLETEST_BASE_URL'), PHP_URL_PATH), '/');
+    if ($base_path !== '') {
+      $this->markTestSkipped("EU Cookie Compliance 1.29 does not hold back library scripts on a site in a subdirectory (/$base_path/); EuCookieComplianceBasePathTest covers what the adapter reports there.");
+    }
     parent::setUp();
     $this->container->get('state')->set('global_privacy_control_test.trackers', 'libraries');
     $this->grantAnonymous(['display eu cookie compliance popup']);

@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Drupal\global_privacy_control_eu_cookie_compliance\Plugin\GpcAdapter;
 
+use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\eu_cookie_compliance\Service\DisabledJavascriptManager;
 use Drupal\global_privacy_control\Attribute\GpcAdapter;
 use Drupal\global_privacy_control\GpcAdapterBase;
 use Drupal\global_privacy_control\Status\StatusItem;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Applies the GPC opt-out to EU Cookie Compliance categories.
@@ -31,6 +34,29 @@ final class EuCookieComplianceAdapter extends GpcAdapterBase {
    * The choice that stands for scripts without a category.
    */
   public const UNCATEGORIZED = '_uncategorized';
+
+  /**
+   * EU Cookie Compliance's parser of "Disabled JavaScripts".
+   */
+  protected DisabledJavascriptManager $disabledScripts;
+
+  /**
+   * {@inheritdoc}
+   *
+   * @param \Symfony\Component\DependencyInjection\ContainerInterface $container
+   *   The service container.
+   * @param array<string, mixed> $configuration
+   *   Plugin configuration.
+   * @param string $plugin_id
+   *   The plugin ID.
+   * @param array<string, mixed> $plugin_definition
+   *   The plugin definition.
+   */
+  public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition): static {
+    $adapter = parent::create($container, $configuration, $plugin_id, $plugin_definition);
+    $adapter->disabledScripts = $container->get('eu_cookie_compliance.disabled_javascript_manager');
+    return $adapter;
+  }
 
   /**
    * Loads the cookie categories, in EU Cookie Compliance's order.
@@ -160,6 +186,28 @@ final class EuCookieComplianceAdapter extends GpcAdapterBase {
       }
     }
 
+    $misread = $this->misreadScripts();
+    if ($misread['loading'] !== [] || $misread['unreleased'] !== []) {
+      $selected_loading = array_keys(array_filter($misread['loading'], static fn (string $category): bool => in_array($category, $blocked, TRUE)));
+      $parts = [];
+      if ($misread['loading'] !== []) {
+        $parts[] = $this->t('These scripts are not held back when a library attaches them, as most are, so they load for every visitor before consent, including visitors who send the signal: @scripts.', ['@scripts' => implode(', ', array_keys($misread['loading']))]);
+      }
+      if ($misread['unreleased'] !== []) {
+        $parts[] = $this->t('Scripts in these categories are never loaded, even after consent: @categories.', ['@categories' => implode(', ', $misread['unreleased'])]);
+      }
+      $items[] = new StatusItem(
+        'adapter_eu_cookie_compliance_base_path',
+        $this->t('Global Privacy Control: EU Cookie Compliance in a subdirectory'),
+        $selected_loading !== [] ? $this->t('Selected scripts load anyway') : $this->t('Scripts misread'),
+        $selected_loading !== [] ? RequirementSeverity::Error : RequirementSeverity::Warning,
+        $this->t('This site is installed in a subdirectory (@path), and EU Cookie Compliance puts that path in front of what it reads from "Disabled JavaScripts". @details This is a bug in EU Cookie Compliance that this module cannot correct from outside; see "Troubleshooting" in the README.', [
+          '@path' => base_path(),
+          '@details' => implode(' ', array_map('strval', $parts)),
+        ]),
+      );
+    }
+
     $required = [];
     foreach ($this->loadCategories() as $id => $category) {
       if (in_array($id, $blocked, TRUE) && $category->get('checkbox_default_state') === 'required') {
@@ -176,6 +224,55 @@ final class EuCookieComplianceAdapter extends GpcAdapterBase {
       );
     }
     return $items;
+  }
+
+  /**
+   * Lists what EU Cookie Compliance misreads on a site in a subdirectory.
+   *
+   * EU Cookie Compliance 1.29 runs every "Disabled JavaScripts" line through
+   * the file URL generator, which puts the base path in front. A local
+   * script's name then matches no library asset, so its hook never removes
+   * the script; a category's name gains the path too, so the generated loader
+   * never releases that category's scripts after consent. This reads EU
+   * Cookie Compliance's own parser, so it reports nothing once that is fixed
+   * and nothing on a site at the web root.
+   *
+   * @return array{loading: array<string, string>, unreleased: list<string>}
+   *   "loading": the category (or UNCATEGORIZED) of each local script that is
+   *   not held back, keyed by the script's path; "unreleased": the categories
+   *   whose scripts are never released.
+   */
+  protected function misreadScripts(): array {
+    $result = ['loading' => [], 'unreleased' => []];
+    $prefix = ltrim(base_path(), '/');
+    if ($prefix === '') {
+      return $result;
+    }
+    $parsed = $this->disabledScripts->parse((string) $this->configFactory->get('eu_cookie_compliance.settings')->get('disabled_javascripts'));
+    foreach ($parsed['disabled_js'] as $item) {
+      $script = (string) $item['script'];
+      $misread = !UrlHelper::isExternal($script) && str_starts_with($script, $prefix);
+      // Uncategorized lines go through the generator twice.
+      while ($misread && str_starts_with($script, $prefix)) {
+        $script = substr($script, strlen($prefix));
+      }
+      // The parser keeps blank lines, which come out as the base path alone.
+      if (trim($script, '/') === '') {
+        continue;
+      }
+      // Its docblock says a string, but the parser leaves NULL when a line
+      // has no category; read both as "no category".
+      $category = (string) $item['category'];
+      if ($category !== '' && str_starts_with($category, $prefix)) {
+        $category = substr($category, strlen($prefix));
+        $result['unreleased'][] = $category;
+      }
+      if ($misread) {
+        $result['loading'][$script] = $category === '' ? static::UNCATEGORIZED : $category;
+      }
+    }
+    $result['unreleased'] = array_values(array_unique($result['unreleased']));
+    return $result;
   }
 
 }
