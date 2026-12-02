@@ -63,6 +63,11 @@ drush en global_privacy_control
 drush en global_privacy_control_klaro
 ```
 
+With Klaro, also check that the anonymous and authenticated roles have
+Klaro's "use klaro" permission. Klaro grants it to no role when it is
+installed, and for users without it Klaro blocks nothing, so no consent
+choice or GPC signal can keep a service off.
+
 ## Configuration
 
 Go to **Configuration » System » Global Privacy Control**
@@ -110,8 +115,11 @@ does not make them on your behalf before you have chosen what to keep off.
 
 The status report (`/admin/reports/status`) flags misconfiguration, for
 example: a consent manager installed without its adapter, an adapter with
-nothing selected (an error), a selection that no longer exists, or a Klaro
-service that Klaro never blocks because it is both "required" and "opt-out".
+nothing selected (an error), a selection that no longer exists, a Klaro
+service that Klaro never blocks because it is both "required" and "opt-out",
+or visitors' roles without Klaro's "use klaro" permission, which Klaro grants
+to no role when it is installed (an error: Klaro then blocks nothing for
+them).
 The settings are protected by a restricted permission, because they can
 switch off a legal obligation and set the text every GPC visitor reads.
 
@@ -360,6 +368,17 @@ them: escape them before putting them into HTML.
     script it does not know about).
   - The Klaro service is both "required" and "opt-out" (Klaro never blocks
     those).
+  - Klaro is not active for the visitor. Klaro blocks scripts only for roles
+    with its "use klaro" permission, which it grants to no role when it is
+    installed; only while at least one enabled Klaro service is not
+    "required"; and never on the pages its "disable" URL patterns match.
+  - COOKiES' "COOKiES UI" block is not shown on the page, or not to the
+    visitor's role. COOKiES holds services back only where its block is
+    shown, so the status report warns when the block has visibility
+    conditions.
+  - The page matches one of EU Cookie Compliance's "Exclude paths". There it
+    holds back no script for anyone. Its default list covers only back-office
+    paths such as `/admin/*` and `/node/*/*`.
   - The EU Cookie Compliance consent method has no categories while only
     categories are selected.
 - **The site is installed in a subdirectory (for example `/web/`), and the
@@ -385,6 +404,12 @@ them: escape them before putting them into HTML.
 - **`/.well-known/gpc.json` returns 404.** It is switched off in the
   settings, or the web server answers `/.well-known/` itself. Drupal's
   `.htaccess` and the common nginx recipes pass it to Drupal.
+- **The site is in a subdirectory and the status report says the
+  well-known resource is "Served in a subdirectory".** The GPC specification
+  places the resource at `/.well-known/gpc.json` at the root of the domain,
+  and Drupal in `/web/` serves it at `/web/.well-known/gpc.json`, where user
+  agents do not look. The specification allows a redirect, so have the web
+  server at the root redirect `/.well-known/gpc.json` to the site's copy.
 - **The notice does not appear.** It is off until you switch it on, and
   then appears only to opted-out visitors whose browser runs JavaScript.
   With "block" placement, the block must be placed in the active theme.
@@ -409,6 +434,11 @@ them: escape them before putting them into HTML.
   into the theme's `html.html.twig` above `{{ page.head }}`, or attached as
   `html_head` at a weight below -1000, reads the data layer first. Put it
   after `{{ page.head }}`, or attach it as a library.
+- **Site scripts that ask EU Cookie Compliance only whether the visitor
+  agreed.** `Drupal.eu_cookie_compliance.hasAgreed('marketing')` answers
+  false for a selected category, but `hasAgreed()` without a category only
+  says the visitor answered the banner. A script that loads a tracker on that
+  alone must also check `Drupal.globalPrivacyControl.isBlocked()`.
 - **Sale or sharing outside the browser.** Server-side tagging, data sent
   from your own systems and offline sale or sharing are yours to stop. The
   server-side helper and the account record help, but nothing does it for

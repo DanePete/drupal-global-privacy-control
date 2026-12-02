@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\global_privacy_control\Kernel;
 
+use Drupal\block\Entity\Block;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\eu_cookie_compliance\Entity\CookieCategory;
 use Drupal\global_privacy_control\ClientSettings;
@@ -17,6 +18,8 @@ use Drupal\global_privacy_control_klaro\Plugin\GpcAdapter\KlaroAdapter;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\Tests\global_privacy_control\Traits\ConsentManagerTrait;
 use Drupal\klaro\Entity\KlaroApp;
+use Drupal\user\Entity\Role;
+use Drupal\user\RoleInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -176,6 +179,59 @@ final class AdapterTest extends KernelTestBase {
     $this->assertSame(RequirementSeverity::Error, $findings['adapter_klaro_never_blocked']->severity);
     $this->assertArrayNotHasKey('adapter_klaro_required', $findings);
 
+    // Klaro attaches nothing and blocks nothing while no enabled service needs
+    // consent (klaro_page_attachments() and klaro_js_alter() check
+    // consentManagementRequired()), so a required service then runs for GPC
+    // visitors: that is an error, not "switched off for GPC visitors".
+    $app->setOptOut(FALSE);
+    $app->save();
+    foreach (KlaroApp::loadMultiple() as $other) {
+      if ($other->id() !== 'acme_ads' && $other->status() && !$other->isRequired()) {
+        $other->disable()->save();
+      }
+    }
+    $findings = $this->byId($adapter->checkStatus());
+    $this->assertSame(RequirementSeverity::Error, $findings['adapter_klaro_inactive']->severity);
+    $this->assertStringContainsString('Acme Ads', (string) $findings['adapter_klaro_inactive']->description);
+    $this->assertArrayNotHasKey('adapter_klaro_required', $findings, 'A required service is not switched off when Klaro is not active.');
+    // Klaro's "block unknown resources" adds a service that needs consent.
+    $this->config('klaro.settings')->set('block_unknown', TRUE)->save();
+    $findings = $this->byId($adapter->checkStatus());
+    $this->assertArrayNotHasKey('adapter_klaro_inactive', $findings);
+    $this->assertSame(RequirementSeverity::Warning, $findings['adapter_klaro_required']->severity);
+    $this->config('klaro.settings')->set('block_unknown', FALSE)->save();
+    $app->setRequired(FALSE);
+    $app->save();
+    $this->assertArrayNotHasKey('adapter_klaro_inactive', $this->byId($adapter->checkStatus()));
+
+    // Klaro does nothing for a role without "use klaro", which Klaro grants
+    // to no one when it is installed, nor on its "disable" URLs: there the
+    // selected services run for everyone, GPC visitors included.
+    $this->installConfig(['user']);
+    $finding = $this->byId($adapter->checkStatus())['adapter_klaro_permission'];
+    $this->assertSame(RequirementSeverity::Error, $finding->severity);
+    $this->assertStringContainsString('Anonymous user, Authenticated user', (string) $finding->description);
+    foreach ([RoleInterface::ANONYMOUS_ID, RoleInterface::AUTHENTICATED_ID] as $role_id) {
+      $role = Role::load($role_id);
+      $this->assertInstanceOf(Role::class, $role);
+      $role->grantPermission('use klaro')->save();
+    }
+    $this->assertArrayNotHasKey('adapter_klaro_permission', $this->byId($adapter->checkStatus()));
+    $role = Role::load(RoleInterface::ANONYMOUS_ID);
+    $this->assertInstanceOf(Role::class, $role);
+    $role->revokePermission('use klaro')->save();
+    $description = (string) $this->byId($adapter->checkStatus())['adapter_klaro_permission']->description;
+    $this->assertStringContainsString('Anonymous user', $description);
+    $this->assertStringNotContainsString('Authenticated user', $description);
+    $role->grantPermission('use klaro')->save();
+    $this->assertArrayNotHasKey('adapter_klaro_permission', $this->byId($adapter->checkStatus()));
+    $this->assertArrayNotHasKey('adapter_klaro_disabled_urls', $this->byId($adapter->checkStatus()));
+    $this->config('klaro.settings')->set('disable_urls', ['^/promo/'])->save();
+    $finding = $this->byId($adapter->checkStatus())['adapter_klaro_disabled_urls'];
+    $this->assertSame(RequirementSeverity::Warning, $finding->severity);
+    $this->assertStringContainsString('^/promo/', (string) $finding->description);
+    $this->config('klaro.settings')->set('disable_urls', [])->save();
+
     // Nothing selected is an error: the site would claim to honor requests
     // while keeping nothing off.
     $this->config('global_privacy_control_klaro.settings')->set('services', [])->save();
@@ -301,6 +357,33 @@ final class AdapterTest extends KernelTestBase {
     $this->config('global_privacy_control_cookies.settings')->set('services', ['northwind_stats'])->save();
     $this->assertSame(RequirementSeverity::Warning, $this->byId($adapter->checkStatus())['adapter_cookies_always_on']->severity);
 
+    // COOKiES knocks services out only where its block is visible
+    // (CookiesKnockOutService checks the block's access), so a block shown on
+    // some pages or to some roles leaves the services running everywhere else.
+    \Drupal::service('theme_installer')->install(['stark']);
+    $this->config('system.theme')->set('default', 'stark')->save();
+    // Installing a theme rebuilds the container: fetch the adapter afresh.
+    $adapter = $this->adapter('cookies');
+    $block = Block::create([
+      'id' => 'cookies_ui',
+      'theme' => 'stark',
+      'region' => 'content',
+      'plugin' => 'cookies_ui_block',
+      'settings' => ['label' => 'COOKiES', 'label_display' => FALSE, 'provider' => 'cookies'],
+    ]);
+    $block->save();
+    $findings = $this->byId($adapter->checkStatus());
+    $this->assertArrayNotHasKey('adapter_cookies_widget', $findings);
+    $this->assertArrayNotHasKey('adapter_cookies_widget_visibility', $findings);
+    $block->setVisibilityConfig('user_role', [
+      'id' => 'user_role',
+      'roles' => ['authenticated' => 'authenticated'],
+      'negate' => FALSE,
+      'context_mapping' => ['user' => '@user.current_user_context:current_user'],
+    ]);
+    $block->save();
+    $this->assertSame(RequirementSeverity::Warning, $this->byId($adapter->checkStatus())['adapter_cookies_widget_visibility']->severity);
+
     $library = \Drupal::service('library.discovery')->getLibraryByName('cookies', 'cookiesjsr.conf');
     $this->assertIsArray($library);
     $this->assertContains('global_privacy_control_cookies/adapter', $library['dependencies']);
@@ -320,6 +403,18 @@ final class AdapterTest extends KernelTestBase {
     $this->assertFalse(StatusChecker::hasErrors($this->check()));
     $this->config('global_privacy_control.settings')->set('notice.enabled', TRUE)->save();
     $this->assertSame(RequirementSeverity::OK, $this->byId($this->check())['notice']->severity);
+
+    // The GPC specification puts the support resource at /.well-known/gpc.json
+    // of the origin. A site in a subdirectory serves it below that, where no
+    // user agent looks, so it is not reported as served.
+    $this->config('global_privacy_control.settings')->set('well_known.enabled', TRUE)->save();
+    $this->assertSame(RequirementSeverity::OK, $this->byId($this->check())['well_known']->severity);
+    $GLOBALS['base_path'] = '/web/';
+    $finding = $this->byId($this->check())['well_known'];
+    $this->assertSame(RequirementSeverity::Warning, $finding->severity);
+    $this->assertStringContainsString('/web/.well-known/gpc.json', (string) $finding->description);
+    $GLOBALS['base_path'] = '/';
+    $this->config('global_privacy_control.settings')->set('well_known.enabled', FALSE)->save();
 
     // A consent manager without its adapter.
     $this->enable(['klaro']);

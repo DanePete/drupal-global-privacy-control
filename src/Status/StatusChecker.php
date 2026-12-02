@@ -137,7 +137,24 @@ class StatusChecker {
       );
     }
 
-    if ($config->get('well_known.enabled')) {
+    if ($config->get('well_known.enabled') && base_path() !== '/') {
+      // The GPC specification puts the resource at /.well-known/gpc.json
+      // relative to the origin; a user agent never looks below a subdirectory.
+      // The specification allows a redirect, which only the web server at the
+      // origin's root can send.
+      $url = base_path() . '.well-known/gpc.json';
+      $items[] = new StatusItem(
+        'well_known',
+        $this->t('Global Privacy Control: well-known resource'),
+        $this->t('Served in a subdirectory'),
+        RequirementSeverity::Warning,
+        $this->t('This site is installed in a subdirectory, so it serves the resource at @url, but user agents look for it only at /.well-known/gpc.json at the root of the domain. Have the web server at the root serve or redirect /.well-known/gpc.json to <a href=":url">@url</a>.', [
+          ':url' => $url,
+          '@url' => $url,
+        ]),
+      );
+    }
+    elseif ($config->get('well_known.enabled')) {
       $url = Url::fromRoute('global_privacy_control.well_known')->toString();
       $last_update = (string) $config->get('well_known.last_update');
       $items[] = new StatusItem(

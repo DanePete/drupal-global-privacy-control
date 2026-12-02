@@ -6,6 +6,8 @@ namespace Drupal\Tests\global_privacy_control\Functional;
 
 use Drupal\klaro\Entity\KlaroApp;
 use Drupal\Tests\BrowserTestBase;
+use Drupal\user\Entity\Role;
+use Drupal\user\RoleInterface;
 use Drush\TestTraits\DrushTestTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -80,9 +82,23 @@ final class OperationsTest extends BrowserTestBase {
    */
   public function testStatusReportAndDrush(): void {
     $this->drupalLogin($this->drupalCreateUser(['administer site configuration']));
+
+    // Klaro grants "use klaro" to no role when installed, and blocks nothing
+    // for users without it: the check fails until visitors have it.
+    $this->drush('gpc-status', [], ['format' => 'json'], NULL, NULL, 1);
+    $rows = json_decode($this->getOutput(), TRUE);
+    $this->assertSame('error', $rows['adapter_klaro_permission']['severity']);
+    $this->assertStringContainsString('Anonymous user, Authenticated user', $rows['adapter_klaro_permission']['details']);
+    foreach ([RoleInterface::ANONYMOUS_ID, RoleInterface::AUTHENTICATED_ID] as $role_id) {
+      $role = Role::load($role_id);
+      $this->assertInstanceOf(Role::class, $role);
+      $this->grantPermissions($role, ['use klaro']);
+    }
+
     $this->drupalGet('/admin/reports/status');
     $this->assertSession()->pageTextContains('Global Privacy Control: Klaro');
     $this->assertSession()->pageTextContains('Keeps');
+    $this->assertSession()->pageTextNotContains('Klaro is off for some visitors');
 
     $this->drush('global-privacy-control:status', [], ['format' => 'json']);
     $rows = json_decode($this->getOutput(), TRUE);

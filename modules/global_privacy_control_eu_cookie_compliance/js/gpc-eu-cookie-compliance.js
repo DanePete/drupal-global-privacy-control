@@ -6,7 +6,11 @@
  * from the page and adds them back through window.euCookieComplianceLoadScripts,
  * a function defined by a generated, deferred script. Every load passes through
  * it, so the adapter gates it. The adapter also filters the stored and
- * in-memory categories so that hasAgreed() tells the truth to other scripts.
+ * in-memory categories, so that hasAgreed(category) and
+ * hasAgreedWithCategory() tell the truth to other scripts. hasAgreed() without
+ * a category only reports that the visitor answered the banner, and EU Cookie
+ * Compliance relies on that itself, so it is left alone: a site script that
+ * loads a tracker on it alone is not covered.
  *
  * This file runs straight after eu_cookie_compliance.js, during parsing: before
  * the deferred loader is defined and before document ready, where scripts are
