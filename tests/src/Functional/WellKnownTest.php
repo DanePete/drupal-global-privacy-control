@@ -112,8 +112,8 @@ final class WellKnownTest extends BrowserTestBase {
    * Tests the resource where every language has a URL prefix.
    *
    * User agents ask for /.well-known/gpc.json with no language prefix, so it
-   * must be served there, with the same content, even when the default
-   * language has a prefix.
+   * must be served there, without a redirect, even when the default language
+   * has a prefix.
    */
   public function testLanguagePrefixes(): void {
     \Drupal::service('module_installer')->install(['language']);
@@ -125,13 +125,18 @@ final class WellKnownTest extends BrowserTestBase {
       ->save();
     $this->rebuildAll();
 
-    // Absolute URLs, so no outbound path processing adds a prefix.
-    foreach (['', '/en', '/fr'] as $prefix) {
-      $this->drupalGet($this->baseUrl . $prefix . '/.well-known/gpc.json');
-      $this->assertSession()->statusCodeEquals(200);
-      $this->assertSame($this->baseUrl . $prefix . '/.well-known/gpc.json', $this->getUrl(), 'Not redirected.');
-      $this->assertSame(['gpc' => TRUE, 'lastUpdate' => '2026-11-01'], json_decode($this->getSession()->getPage()->getContent(), TRUE));
-    }
+    // The prefixes are in force: a prefixed ordinary page is in its language.
+    $this->drupalGet($this->baseUrl . '/fr/user/login');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->elementAttributeContains('css', 'html', 'lang', 'fr');
+
+    // User agents ask only for the unprefixed path; prefixed ones are not
+    // requested, and core's .htaccess forbids them under Apache anyway.
+    // Absolute URL, so no outbound path processing adds a prefix.
+    $this->drupalGet($this->baseUrl . '/.well-known/gpc.json');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSame($this->baseUrl . '/.well-known/gpc.json', $this->getUrl(), 'Not redirected.');
+    $this->assertSame(['gpc' => TRUE, 'lastUpdate' => '2026-11-01'], json_decode($this->getSession()->getPage()->getContent(), TRUE));
   }
 
   /**

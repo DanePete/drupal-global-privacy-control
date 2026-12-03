@@ -280,6 +280,27 @@ final class SignalTest extends GpcJavascriptTestBase {
   }
 
   /**
+   * Tests that an adapter error withholds the notice on the page.
+   *
+   * After an error the adapter keeps the services off by a cruder route; the
+   * page must not tell the visitor that their request was honored.
+   */
+  public function testNoticeWithheldAfterAdapterError(): void {
+    $this->setSignal(TRUE);
+    $this->drupalGet('<front>');
+    $this->waitForLoad();
+    $this->assertNotNull($this->assertSession()->waitForElementVisible('css', '[data-gpc-notice]'), 'Shown while every adapter works.');
+
+    $this->getSession()->executeScript("Drupal.globalPrivacyControl.reportError('example', 'api');");
+    $notice = $this->assertSession()->elementExists('css', '[data-gpc-notice]');
+    $this->assertFalse($notice->isVisible(), 'Withheld once an adapter reports an error.');
+    $this->assertSame('', $this->assertSession()->elementExists('css', '[data-gpc-notice-live]', $notice)->getText(), 'Nothing is announced.');
+    // A later attach (AJAX, BigPipe) does not reveal it again.
+    $this->getSession()->executeScript('Drupal.attachBehaviors(document, drupalSettings);');
+    $this->assertFalse($notice->isVisible());
+  }
+
+  /**
    * Tests the configurable parts of Consent Mode.
    */
   public function testConsentModeSettings(): void {

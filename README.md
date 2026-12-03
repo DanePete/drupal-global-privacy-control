@@ -25,7 +25,8 @@ browser, and to the visitor's account:
   keeps them denied whoever asks to grant them later. It can also turn on ads
   data redaction and restricted data processing.
 - Once you switch it on, it shows the "Opt-Out Request Honored" status that
-  California's regulations require (11 CCR § 7025(c)(6)).
+  California's regulations require (11 CCR § 7025(c)(6)), and leaves it out
+  of any page where it would not be true.
 - It records the opt-out on the user account when a signed-in visitor sends
   the signal. The opt-out then follows the person to devices that do not send
   it (§ 7025(c)(1) and (c)(5)).
@@ -110,6 +111,17 @@ Go to **Configuration » System » Global Privacy Control**
    Honored" by default, the example in § 7025(c)(6)). Show it at the bottom of
    every page, or place the "Global Privacy Control status" block where you
    want it.
+
+   The notice is left out wherever honoring is weaker, because a claim that
+   is not true is worse than none:
+   - on pages that match one of Klaro's "disable" URL patterns, or one of
+     EU Cookie Compliance's "Exclude paths", where that consent manager holds
+     back no script while something is selected for it. The module logs the
+     reason once per reason and route (until caches are cleared). The
+     decision depends on the URL only, so cached pages stay the same for
+     everyone at a URL;
+   - in the browser, on a page where an adapter reported that its consent
+     library changed (`data-gpc-adapter-error`).
 5. **Signed-in visitors.** Record the opt-out on the account of a signed-in
    user whose browser sends the signal.
 6. **Well-known resource.** Serve `/.well-known/gpc.json` and set its
@@ -315,7 +327,8 @@ enabled:
 - `applied(adapter, blockedIds)`: adapters call this after they enforce. It
   repeats the Consent Mode denial and fires the event below.
 - `reportError(adapter, code)`: adapters call this when their library no
-  longer offers what they rely on.
+  longer offers what they rely on. The status notice is then withheld on
+  that page.
 - `registerPreferences(adapter, open)`: lets the notice's button open the
   consent dialog.
 - `denyConsentMode()`: repeats the Consent Mode denial.
@@ -342,7 +355,10 @@ that do not use Drupal's JavaScript: `enabled`, `accountCookie`,
 `notice` (`enabled`, `honoredText`, `partialText`, `manageText`). A decoupled
 front end applies it with `navigator.globalPrivacyControl` in the same way
 `gpc.js` does. The notice texts are plain text, as an administrator typed
-them: escape them before putting them into HTML.
+them: escape them before putting them into HTML. The policy is the same for
+every page, so it cannot say where a consent manager is switched off; a
+decoupled front end that shows the notice must leave it out on those pages
+itself.
 
 ### PHP
 
@@ -364,7 +380,10 @@ them: escape them before putting them into HTML.
   `GpcAdapterBase`) with the `#[GpcAdapter]` attribute in
   `src/Plugin/GpcAdapter`, give the adapter its own `<module>.settings` config
   typed `global_privacy_control.adapter_settings`, and attach one script. See
-  the three shipped adapters.
+  the three shipped adapters. An adapter whose consent manager can be
+  switched off on some pages also implements
+  `\Drupal\global_privacy_control\PageEnforcementInterface`, so the notice is
+  left out there.
 - `hook_global_privacy_control_adapter_info_alter()`: see
   `global_privacy_control.api.php`.
 
@@ -426,11 +445,15 @@ them: escape them before putting them into HTML.
   server at the root redirect `/.well-known/gpc.json` to the site's copy.
 - **The notice does not appear.** It is off until you switch it on, and
   then appears only to opted-out visitors whose browser runs JavaScript.
-  With "block" placement, the block must be placed in the active theme.
+  With "block" placement, the block must be placed in the active theme. It
+  is also left out on purpose where honoring is weaker: on Klaro's "disable"
+  URLs, on EU Cookie Compliance's "Exclude paths" (Recent log messages name
+  the route and reason), and after an adapter error.
 - **`data-gpc-adapter-error` is set on `<html>`.** An adapter found its
   consent library changed, and is keeping the selected services off by a
-  cruder route. The browser console names what is missing. Check for an
-  update of this module, or report it with the library's version.
+  cruder route. The status notice is withheld on that page. The browser
+  console names what is missing. Check for an update of this module, or
+  report it with the library's version.
 
 ## What this module does not cover
 

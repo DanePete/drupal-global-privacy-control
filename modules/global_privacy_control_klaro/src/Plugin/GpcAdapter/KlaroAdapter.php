@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace Drupal\global_privacy_control_klaro\Plugin\GpcAdapter;
 
+use Drupal\Core\Cache\RefinableCacheableDependencyInterface;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\global_privacy_control\Attribute\GpcAdapter;
 use Drupal\global_privacy_control\GpcAdapterBase;
+use Drupal\global_privacy_control\PageEnforcementInterface;
 use Drupal\global_privacy_control\Status\StatusItem;
 use Drupal\klaro\KlaroAppInterface;
+use Drupal\klaro\Utility\KlaroHelper;
 use Drupal\user\RoleInterface;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Applies the GPC opt-out to Klaro services.
@@ -24,7 +28,7 @@ use Drupal\user\RoleInterface;
   consent_module: 'klaro',
   weight: 0,
 )]
-final class KlaroAdapter extends GpcAdapterBase {
+final class KlaroAdapter extends GpcAdapterBase implements PageEnforcementInterface {
 
   /**
    * The service Klaro adds for unknown resources while block_unknown is on.
@@ -39,6 +43,51 @@ final class KlaroAdapter extends GpcAdapterBase {
    * The purpose Klaro puts the unknown resources in.
    */
   protected const UNKNOWN_PURPOSE = 'external_content';
+
+  /**
+   * Klaro's helper, whose matcher decides where Klaro is switched off.
+   */
+  protected KlaroHelper $klaroHelper;
+
+  /**
+   * {@inheritdoc}
+   *
+   * @param \Symfony\Component\DependencyInjection\ContainerInterface $container
+   *   The service container.
+   * @param array<string, mixed> $configuration
+   *   Plugin configuration.
+   * @param string $plugin_id
+   *   The plugin ID.
+   * @param array<string, mixed> $plugin_definition
+   *   The plugin definition.
+   */
+  public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition): static {
+    $adapter = parent::create($container, $configuration, $plugin_id, $plugin_definition);
+    $adapter->klaroHelper = $container->get('klaro.helper');
+    return $adapter;
+  }
+
+  /**
+   * {@inheritdoc}
+   *
+   * On a page that matches one of Klaro's "disable" URL patterns, Klaro
+   * attaches nothing and blocks no script (klaro_page_attachments() and
+   * klaro_js_alter() check KlaroHelper::onDisabledUri()).
+   */
+  public function getPageGap(RefinableCacheableDependencyInterface $cacheability): ?string {
+    $settings = $this->configFactory->get('klaro.settings');
+    $cacheability->addCacheableDependency($settings);
+    if ((array) $settings->get('disable_urls') === []) {
+      return NULL;
+    }
+    $cacheability->addCacheableDependency($this->getCacheableMetadata());
+    if ($this->getBlockedIds() === []) {
+      return NULL;
+    }
+    // Klaro matches its patterns against the request URI, query included.
+    $cacheability->addCacheContexts(['url']);
+    return $this->klaroHelper->onDisabledUri() ? 'klaro_disabled_url' : NULL;
+  }
 
   /**
    * Loads every Klaro service, enabled or not, in Klaro's order.

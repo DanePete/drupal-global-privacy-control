@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Drupal\global_privacy_control_eu_cookie_compliance\Plugin\GpcAdapter;
 
 use Drupal\Component\Utility\UrlHelper;
+use Drupal\Core\Cache\RefinableCacheableDependencyInterface;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
+use Drupal\Core\Path\CurrentPathStack;
+use Drupal\Core\Path\PathMatcherInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\eu_cookie_compliance\Service\DisabledJavascriptManager;
 use Drupal\global_privacy_control\Attribute\GpcAdapter;
 use Drupal\global_privacy_control\GpcAdapterBase;
+use Drupal\global_privacy_control\PageEnforcementInterface;
 use Drupal\global_privacy_control\Status\StatusItem;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -28,7 +32,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
   consent_module: 'eu_cookie_compliance',
   weight: 10,
 )]
-final class EuCookieComplianceAdapter extends GpcAdapterBase {
+final class EuCookieComplianceAdapter extends GpcAdapterBase implements PageEnforcementInterface {
 
   /**
    * The choice that stands for scripts without a category.
@@ -48,6 +52,16 @@ final class EuCookieComplianceAdapter extends GpcAdapterBase {
   protected DisabledJavascriptManager $disabledScripts;
 
   /**
+   * The current path, as eu_cookie_compliance_js_alter() reads it.
+   */
+  protected CurrentPathStack $currentPath;
+
+  /**
+   * The path matcher eu_cookie_compliance_js_alter() uses.
+   */
+  protected PathMatcherInterface $pathMatcher;
+
+  /**
    * {@inheritdoc}
    *
    * @param \Symfony\Component\DependencyInjection\ContainerInterface $container
@@ -62,6 +76,8 @@ final class EuCookieComplianceAdapter extends GpcAdapterBase {
   public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition): static {
     $adapter = parent::create($container, $configuration, $plugin_id, $plugin_definition);
     $adapter->disabledScripts = $container->get('eu_cookie_compliance.disabled_javascript_manager');
+    $adapter->currentPath = $container->get('path.current');
+    $adapter->pathMatcher = $container->get('path.matcher');
     return $adapter;
   }
 
@@ -245,6 +261,31 @@ final class EuCookieComplianceAdapter extends GpcAdapterBase {
       );
     }
     return $items;
+  }
+
+  /**
+   * {@inheritdoc}
+   *
+   * On a page that matches "Exclude paths", eu_cookie_compliance_js_alter()
+   * holds back no script, so every selected script runs there. The match is
+   * the one that function makes: each line, trimmed, against the current
+   * (system) path.
+   */
+  public function getPageGap(RefinableCacheableDependencyInterface $cacheability): ?string {
+    $cacheability->addCacheableDependency($this->getCacheableMetadata());
+    $patterns = preg_split('/\R/', (string) $this->configFactory->get('eu_cookie_compliance.settings')->get('exclude_paths')) ?: [];
+    $patterns = array_filter(array_map('trim', $patterns), static fn (string $pattern): bool => $pattern !== '');
+    if ($patterns === [] || $this->getBlockedIds() === []) {
+      return NULL;
+    }
+    $cacheability->addCacheContexts(['url.path']);
+    $path = $this->currentPath->getPath();
+    foreach ($patterns as $pattern) {
+      if ($this->pathMatcher->matchPath($path, $pattern)) {
+        return 'eu_cookie_compliance_excluded_path';
+      }
+    }
+    return NULL;
   }
 
   /**

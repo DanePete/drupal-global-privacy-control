@@ -84,6 +84,10 @@
   const preferenceOpeners = {};
   const appliedAdapters = [];
   const adapterErrors = [];
+  // Set once an adapter reports that its consent manager changed: the page
+  // then keeps services off by a cruder route, and the notice must not claim
+  // more than that.
+  let noticeWithheld = false;
   let allowed = readAllowed();
   // What this page started with, to tell whether a page restored from the
   // back/forward cache is out of date.
@@ -173,6 +177,9 @@
   /**
    * Shows the status notice to opted-out visitors and keeps it truthful.
    *
+   * After an adapter error the notice is withheld on the page: a claim that
+   * the request was honored must not be shown where enforcement is weaker.
+   *
    * @param {boolean} announce
    *   Whether to announce a change to screen reader users. Only changes made
    *   after the page loaded are announced; repeating the status on every page
@@ -182,7 +189,7 @@
     const partial = hasExplicitOptIns();
     const openers = Object.keys(preferenceOpeners);
     document.querySelectorAll('[data-gpc-notice]').forEach((notice) => {
-      if (!optedOut) {
+      if (!optedOut || noticeWithheld) {
         notice.hidden = true;
         return;
       }
@@ -407,7 +414,8 @@
      * rely on, after falling back to keeping the selected services off. The
      * error is shown in the console, marked on <html> as
      * data-gpc-adapter-error and announced as a globalPrivacyControl:error
-     * event, so monitoring and tests can see it.
+     * event, so monitoring and tests can see it. The status notice is
+     * withheld on the page from then on.
      *
      * @param {string} adapter
      *   The adapter ID.
@@ -420,9 +428,11 @@
         return;
       }
       adapterErrors.push(entry);
+      noticeWithheld = true;
+      updateNotice(false);
       // eslint-disable-next-line no-console
       console.error(
-        `Global Privacy Control: the ${adapter} adapter could not hook into its consent manager (${code}). The selected services are kept off instead.`,
+        `Global Privacy Control: the ${adapter} adapter could not hook into its consent manager (${code}). The selected services are kept off instead, and the status notice is not shown on this page.`,
       );
       document.documentElement.setAttribute(
         'data-gpc-adapter-error',
