@@ -27,6 +27,20 @@ use Drupal\user\RoleInterface;
 final class KlaroAdapter extends GpcAdapterBase {
 
   /**
+   * The service Klaro adds for unknown resources while block_unknown is on.
+   *
+   * KlaroHelper::getApps() creates it, unsaved, in the "External content"
+   * purpose; Klaro holds back every external script and iframe it cannot
+   * match to another service under this name.
+   */
+  public const UNKNOWN = 'unknown_app';
+
+  /**
+   * The purpose Klaro puts the unknown resources in.
+   */
+  protected const UNKNOWN_PURPOSE = 'external_content';
+
+  /**
    * Loads every Klaro service, enabled or not, in Klaro's order.
    *
    * Disabled services are listed too, so a service can be chosen before it
@@ -63,7 +77,23 @@ final class KlaroAdapter extends GpcAdapterBase {
         $disabled[$id] = (string) $this->t('@label (disabled in Klaro)', ['@label' => $label]);
       }
     }
+    $unknown = $this->unknownLabel();
+    if ($unknown !== NULL) {
+      $enabled[static::UNKNOWN] = $unknown;
+    }
     return $enabled + $disabled;
+  }
+
+  /**
+   * Returns the label of Klaro's unknown-resources service, if it is on.
+   */
+  protected function unknownLabel(): ?string {
+    $settings = $this->configFactory->get('klaro.settings');
+    if (!$settings->get('block_unknown')) {
+      return NULL;
+    }
+    $label = trim((string) $settings->get('block_unknown_label'));
+    return $label !== '' ? $label : (string) $this->t('Unknown services');
   }
 
   /**
@@ -85,6 +115,9 @@ final class KlaroAdapter extends GpcAdapterBase {
     foreach ($this->loadApps() as $id => $app) {
       $membership[$id] = array_values(array_map('strval', $app->purposes()));
     }
+    if ($this->unknownLabel() !== NULL) {
+      $membership[static::UNKNOWN] = [static::UNKNOWN_PURPOSE];
+    }
     return $membership;
   }
 
@@ -92,7 +125,8 @@ final class KlaroAdapter extends GpcAdapterBase {
    * {@inheritdoc}
    */
   protected function getConsentManagerCacheTags(): array {
-    return ['config:klaro_app_list', 'config:klaro_purpose_list'];
+    // klaro.settings decides whether the unknown-resources service exists.
+    return ['config:klaro_app_list', 'config:klaro_purpose_list', 'config:klaro.settings'];
   }
 
   /**
@@ -168,6 +202,9 @@ final class KlaroAdapter extends GpcAdapterBase {
       if (isset($apps[$id]) && $apps[$id]->status()) {
         $enabled_blocked[] = (string) $apps[$id]->label();
       }
+      elseif ($id === static::UNKNOWN) {
+        $enabled_blocked[] = (string) $this->unknownLabel();
+      }
     }
     if ($enabled_blocked === []) {
       return [];
@@ -208,6 +245,31 @@ final class KlaroAdapter extends GpcAdapterBase {
         RequirementSeverity::Error,
         $this->t('Klaro blocks scripts only for users with the "use klaro" permission, which these roles do not have: @roles. For them Klaro blocks no script, so these services run whatever the visitor\'s browser sends: @labels. Grant "use klaro" to these roles.', [
           '@roles' => implode(', ', $without),
+          '@labels' => $labels,
+        ]),
+      );
+    }
+
+    // Klaro holds back a service's library scripts in klaro_js_alter() and
+    // its page head scripts in klaro_page_attachments_alter(), each only
+    // while its "Automatic attribution" processor is on. With one off, those
+    // scripts run for every visitor unless the site marks them itself.
+    $processors = [];
+    if (!$settings->get('auto_decorate_js_alter')) {
+      // Klaro's own labels, in Klaro's translation context.
+      $processors[] = (string) $this->t('Process js_alter', [], ['context' => 'klaro']);
+    }
+    if (!$settings->get('auto_decorate_page_attachments')) {
+      $processors[] = (string) $this->t('Process page_attachments', [], ['context' => 'klaro']);
+    }
+    if ($processors !== []) {
+      $items['adapter_klaro_attribution'] = new StatusItem(
+        'adapter_klaro_attribution',
+        $this->t('Global Privacy Control: Klaro automatic attribution'),
+        $this->t('Klaro does not hold back every script'),
+        RequirementSeverity::Warning,
+        $this->t('Klaro\'s "Automatic attribution" processors @processors are off, so Klaro does not hold back the scripts that libraries or the page head attach for these services, and they run for every visitor, including those who send the signal, unless the site marks each script for Klaro itself: @labels. Switch the processors on in Klaro\'s settings.', [
+          '@processors' => implode(', ', $processors),
           '@labels' => $labels,
         ]),
       );

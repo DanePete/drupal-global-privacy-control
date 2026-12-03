@@ -36,6 +36,13 @@ final class EuCookieComplianceAdapter extends GpcAdapterBase {
   public const UNCATEGORIZED = '_uncategorized';
 
   /**
+   * The "Exclude paths" EU Cookie Compliance 1.29 ships with.
+   *
+   * Back-office pages only; a site's own additions are reported.
+   */
+  public const SHIPPED_EXCLUDE_PATHS = ['/admin', '/admin/*', '/batch', '/node/add*', '/node/*/*', '/user/*/*'];
+
+  /**
    * EU Cookie Compliance's parser of "Disabled JavaScripts".
    */
   protected DisabledJavascriptManager $disabledScripts;
@@ -208,6 +215,20 @@ final class EuCookieComplianceAdapter extends GpcAdapterBase {
       );
     }
 
+    // eu_cookie_compliance_js_alter() holds back no script on a page that
+    // matches "Exclude paths", so there every selected script runs for every
+    // visitor, GPC visitors included.
+    $excluded = $this->addedExcludePaths();
+    if ($blocked !== [] && $excluded !== []) {
+      $items[] = new StatusItem(
+        'adapter_eu_cookie_compliance_exclude_paths',
+        $this->t('Global Privacy Control: EU Cookie Compliance excluded pages'),
+        $this->t('EU Cookie Compliance is off on some pages'),
+        RequirementSeverity::Warning,
+        $this->t('EU Cookie Compliance holds back no script on pages that match its "Exclude paths" (@paths), so the scripts of the selected categories run there for every visitor, including those who send the signal.', ['@paths' => implode(', ', $excluded)]),
+      );
+    }
+
     $required = [];
     foreach ($this->loadCategories() as $id => $category) {
       if (in_array($id, $blocked, TRUE) && $category->get('checkbox_default_state') === 'required') {
@@ -224,6 +245,18 @@ final class EuCookieComplianceAdapter extends GpcAdapterBase {
       );
     }
     return $items;
+  }
+
+  /**
+   * Returns the "Exclude paths" a site added to EU Cookie Compliance's own.
+   *
+   * @return list<string>
+   *   Path patterns, as eu_cookie_compliance_js_alter() reads them.
+   */
+  protected function addedExcludePaths(): array {
+    $patterns = preg_split('/\R/', (string) $this->configFactory->get('eu_cookie_compliance.settings')->get('exclude_paths')) ?: [];
+    $patterns = array_filter(array_map('trim', $patterns), static fn (string $pattern): bool => $pattern !== '');
+    return array_values(array_unique(array_diff($patterns, static::SHIPPED_EXCLUDE_PATHS)));
   }
 
   /**

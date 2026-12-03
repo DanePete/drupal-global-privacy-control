@@ -103,19 +103,29 @@ class StatusChecker {
     foreach ($adapters as $adapter) {
       array_push($items, ...$adapter->checkStatus());
     }
-    if ($adapters === [] && !$config->get('consent_mode.enabled')) {
+    // Consent Mode with no type to deny pushes an empty denial: it changes
+    // nothing a Google tag reads.
+    $consent_types = array_values(array_map('strval', (array) $config->get('consent_mode.types')));
+    $consent_mode = $config->get('consent_mode.enabled') && $consent_types !== [];
+    if ($adapters === [] && !$consent_mode) {
       $items[] = new StatusItem(
         'nothing_enforced',
         $this->t('Global Privacy Control: enforcement'),
         $this->t('Nothing enforced'),
         RequirementSeverity::Error,
-        $this->t('No consent manager adapter is enabled and Google Consent Mode is off, so the signal is detected but changes nothing. Enable an adapter or Consent Mode.'),
+        $this->t('No consent manager adapter is enabled and Google Consent Mode denies nothing, so the signal is detected but changes nothing. Enable an adapter, or Consent Mode with the types to deny.'),
       );
     }
 
-    $items[] = $config->get('consent_mode.enabled')
-      ? new StatusItem('consent_mode', $this->t('Global Privacy Control: Google Consent Mode'), $this->t('Denies @types', ['@types' => implode(', ', (array) $config->get('consent_mode.types'))]), RequirementSeverity::OK)
-      : new StatusItem('consent_mode', $this->t('Global Privacy Control: Google Consent Mode'), $this->t('Off'), RequirementSeverity::Info);
+    if ($consent_mode) {
+      $items[] = new StatusItem('consent_mode', $this->t('Global Privacy Control: Google Consent Mode'), $this->t('Denies @types', ['@types' => implode(', ', $consent_types)]), RequirementSeverity::OK);
+    }
+    elseif ($config->get('consent_mode.enabled')) {
+      $items[] = new StatusItem('consent_mode', $this->t('Global Privacy Control: Google Consent Mode'), $this->t('Denies nothing'), RequirementSeverity::Warning, $this->t('Google Consent Mode is switched on with no consent type to deny, so Google tags are told nothing. Choose the types in the <a href=":url">Global Privacy Control settings</a>.', [':url' => $settings_url]));
+    }
+    else {
+      $items[] = new StatusItem('consent_mode', $this->t('Global Privacy Control: Google Consent Mode'), $this->t('Off'), RequirementSeverity::Info);
+    }
 
     $items[] = $this->checkNotice();
 

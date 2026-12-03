@@ -97,6 +97,12 @@ Go to **Configuration » System » Global Privacy Control**
    analytics included. That errs on the safe side. Once the container's tags
    respect Consent Mode and `gpc_opt_out` (see below), move it to a purpose
    you have not selected.
+
+   With Klaro's "Block unknown resources" on, Klaro holds back external
+   scripts and iframes it cannot match to a service under a service of its
+   own, "Unknown services" (`unknown_app`), in its "External content"
+   purpose. Selecting that purpose, or that service, keeps them off for GPC
+   visitors too.
 3. **Google Consent Mode.** Choose the consent types to deny and the data
    layer name, and whether to set ads data redaction and restricted data
    processing.
@@ -117,9 +123,11 @@ The status report (`/admin/reports/status`) flags misconfiguration, for
 example: a consent manager installed without its adapter, an adapter with
 nothing selected (an error), a selection that no longer exists, a Klaro
 service that Klaro never blocks because it is both "required" and "opt-out",
-or visitors' roles without Klaro's "use klaro" permission, which Klaro grants
+visitors' roles without Klaro's "use klaro" permission, which Klaro grants
 to no role when it is installed (an error: Klaro then blocks nothing for
-them).
+them), Klaro's "Automatic attribution" processors switched off, a COOKiES UI
+block that is missing or disabled (an error), pages added to EU Cookie
+Compliance's "Exclude paths", or Google Consent Mode with no type to deny.
 The settings are protected by a restricted permission, because they can
 switch off a legal obligation and set the text every GPC visitor reads.
 
@@ -375,10 +383,16 @@ them: escape them before putting them into HTML.
   - COOKiES' "COOKiES UI" block is not shown on the page, or not to the
     visitor's role. COOKiES holds services back only where its block is
     shown, so the status report warns when the block has visibility
-    conditions.
+    conditions. COOKiES looks only at the first COOKiES UI block of the
+    theme, even a disabled one, so a disabled block there switches COOKiES
+    off everywhere; the status report names it.
   - The page matches one of EU Cookie Compliance's "Exclude paths". There it
     holds back no script for anyone. Its default list covers only back-office
-    paths such as `/admin/*` and `/node/*/*`.
+    paths such as `/admin/*` and `/node/*/*`; the status report names any
+    path a site adds.
+  - Klaro's "Automatic attribution" processors "Process js_alter" or
+    "Process page_attachments" are off. Klaro then holds back only the
+    scripts the site marks for it by hand.
   - The EU Cookie Compliance consent method has no categories while only
     categories are selected.
 - **The site is installed in a subdirectory (for example `/web/`), and the

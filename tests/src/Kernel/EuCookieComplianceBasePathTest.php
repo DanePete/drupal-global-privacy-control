@@ -6,6 +6,7 @@ namespace Drupal\Tests\global_privacy_control\Kernel;
 
 use Drupal\Core\Asset\AttachedAssets;
 use Drupal\Core\Cache\Cache;
+use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\global_privacy_control\GpcAdapterInterface;
 use Drupal\global_privacy_control\Status\StatusItem;
 use Drupal\global_privacy_control_eu_cookie_compliance\Plugin\GpcAdapter\EuCookieComplianceAdapter;
@@ -30,7 +31,8 @@ use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
  * through the asset resolver, so the report is checked against what a page
  * would actually load; no web server in a subdirectory is needed. Once EU
  * Cookie Compliance is fixed, the scripts are held back and the finding is
- * gone, and these tests still pass.
+ * gone, and these tests still pass. The same way, they check what the report
+ * says about pages EU Cookie Compliance excludes.
  */
 #[CoversClass(EuCookieComplianceAdapter::class)]
 #[Group('global_privacy_control')]
@@ -169,13 +171,47 @@ final class EuCookieComplianceBasePathTest extends KernelTestBase {
   }
 
   /**
-   * Returns the subdirectory finding, if any.
+   * Tests that pages EU Cookie Compliance excludes are reported.
+   *
+   * On a page that matches one of its "Exclude paths", EU Cookie Compliance's
+   * hook_js_alter() holds back no script, so a selected category's scripts
+   * run there for every visitor, GPC visitors included. Its shipped list
+   * covers back-office paths only; anything a site adds is named.
    */
-  protected function finding(): ?StatusItem {
+  public function testExcludedPathsReported(): void {
+    $this->installAt('/');
+    $acme = $this->scriptOf('acme_ads');
+    $this->config('global_privacy_control_eu_cookie_compliance.settings')->set('services', ['marketing'])->save();
+    $this->config('eu_cookie_compliance.settings')
+      ->set('method', 'categories')
+      ->set('disabled_javascripts', "marketing:$acme")
+      ->save();
+    $shipped = (string) $this->config('eu_cookie_compliance.settings')->get('exclude_paths');
+    $this->assertNotSame('', $shipped);
+    $this->assertNotContains($acme, $this->resolvedScripts(), 'Held back on an ordinary page.');
+    $this->assertNull($this->finding('adapter_eu_cookie_compliance_exclude_paths'), "EU Cookie Compliance's own back-office list is not reported.");
+
+    $this->config('eu_cookie_compliance.settings')->set('exclude_paths', $shipped . "\r\n/promo/*")->save();
+    \Drupal::service('path.current')->setPath('/promo/spring');
+    $this->assertContains($acme, $this->resolvedScripts(), 'EU Cookie Compliance holds back nothing on an excluded page.');
+    $finding = $this->finding('adapter_eu_cookie_compliance_exclude_paths');
+    $this->assertNotNull($finding, 'An excluded page where selected scripts run is reported.');
+    $this->assertSame(RequirementSeverity::Warning, $finding->severity);
+    $this->assertStringContainsString('/promo/*', (string) $finding->description);
+    $this->assertStringNotContainsString('/admin/*', (string) $finding->description);
+  }
+
+  /**
+   * Returns one finding of the adapter, if it is reported.
+   *
+   * @param string $id
+   *   The finding's ID.
+   */
+  protected function finding(string $id = 'adapter_eu_cookie_compliance_base_path'): ?StatusItem {
     $adapter = \Drupal::service('plugin.manager.global_privacy_control.adapter')->createInstance('eu_cookie_compliance');
     $this->assertInstanceOf(GpcAdapterInterface::class, $adapter);
     foreach ($adapter->checkStatus() as $item) {
-      if ($item->id === 'adapter_eu_cookie_compliance_base_path') {
+      if ($item->id === $id) {
         return $item;
       }
     }

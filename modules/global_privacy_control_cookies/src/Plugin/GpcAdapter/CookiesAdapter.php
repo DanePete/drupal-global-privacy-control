@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\global_privacy_control_cookies\Plugin\GpcAdapter;
 
+use Drupal\block\BlockInterface;
 use Drupal\Core\Config\Entity\ConfigEntityInterface;
 use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
@@ -156,39 +157,45 @@ final class CookiesAdapter extends GpcAdapterBase {
     }
 
     $theme = (string) $this->configFactory->get('system.theme')->get('default');
-    $placed = $this->entityTypeManager->hasDefinition('block')
+    // COOKiES decides on one block only: CookiesKnockOutService takes the
+    // first "COOKiES UI" block of the theme that loadByProperties() returns,
+    // enabled or not, and holds services back only where that block's access
+    // allows (status and visibility conditions). Another block, however it
+    // is set up, does not count, so this looks at the same block.
+    $blocks = $this->entityTypeManager->hasDefinition('block')
       ? $this->entityTypeManager->getStorage('block')->loadByProperties([
         'plugin' => 'cookies_ui_block',
         'theme' => $theme,
-        'status' => TRUE,
       ])
       : [];
-    if ($placed === []) {
+    $block = reset($blocks);
+    if (!$block instanceof BlockInterface) {
       $items[] = new StatusItem(
         'adapter_cookies_widget',
         $this->t('Global Privacy Control: COOKiES widget'),
         $this->t('Widget block not placed'),
-        RequirementSeverity::Warning,
-        $this->t('COOKiES blocks services only where its "COOKiES UI" block is placed. It is not placed in the default theme, so neither COOKiES nor Global Privacy Control can hold its services back.'),
+        // As "Klaro is not active": nothing is held back for anyone.
+        RequirementSeverity::Error,
+        $this->t('COOKiES blocks services only where its "COOKiES UI" block is placed. It is not placed in the default theme, so neither COOKiES nor Global Privacy Control can hold its services back, and they run for every visitor, including those who send the signal.'),
       );
     }
-    else {
-      // COOKiES knocks services out only where the visitor can see its block
-      // (CookiesKnockOutService::doKnockOut() checks the block's access, which
-      // includes its visibility conditions).
-      $restricted = TRUE;
-      foreach ($placed as $block) {
-        $restricted = $restricted && $block->getVisibility() !== [];
-      }
-      if ($restricted) {
-        $items[] = new StatusItem(
-          'adapter_cookies_widget_visibility',
-          $this->t('Global Privacy Control: COOKiES widget'),
-          $this->t('Widget block shown only in places'),
-          RequirementSeverity::Warning,
-          $this->t('COOKiES blocks services only where its "COOKiES UI" block is shown. That block has visibility conditions, so on other pages and for other roles its services run for every visitor, including those who send the signal. Remove the conditions, so the block is shown wherever these services are used.'),
-        );
-      }
+    elseif (!$block->status()) {
+      $items[] = new StatusItem(
+        'adapter_cookies_widget',
+        $this->t('Global Privacy Control: COOKiES widget'),
+        $this->t('Widget block disabled'),
+        RequirementSeverity::Error,
+        $this->t('COOKiES looks only at the first "COOKiES UI" block of the default theme, @id, and that block is disabled, so COOKiES holds back no service anywhere, even where another COOKiES UI block is shown. Its services run for every visitor, including those who send the signal. Enable @id, or delete it and keep one COOKiES UI block.', ['@id' => (string) $block->id()]),
+      );
+    }
+    elseif ($block->getVisibility() !== []) {
+      $items[] = new StatusItem(
+        'adapter_cookies_widget_visibility',
+        $this->t('Global Privacy Control: COOKiES widget'),
+        $this->t('Widget block shown only in places'),
+        RequirementSeverity::Warning,
+        $this->t('COOKiES blocks services only where its "COOKiES UI" block @id is shown. That block has visibility conditions, so on other pages and for other roles its services run for every visitor, including those who send the signal. Remove the conditions, so the block is shown wherever these services are used.', ['@id' => (string) $block->id()]),
+      );
     }
     return $items;
   }

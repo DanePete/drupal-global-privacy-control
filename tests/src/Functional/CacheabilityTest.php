@@ -94,6 +94,12 @@ final class CacheabilityTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('signal-probe: no signal');
     $this->assertNotSame('HIT', $this->getSession()->getResponseHeader('X-Drupal-Cache'));
     $this->assertStringContainsString('Sec-GPC', $this->vary());
+    // Shared caches that ignore Vary (several CDNs do) must not store it
+    // either: the response is private and not cacheable.
+    $cache_control = (string) $this->getSession()->getResponseHeader('Cache-Control');
+    $this->assertStringContainsString('private', $cache_control);
+    $this->assertStringContainsString('no-cache', $cache_control);
+    $this->assertStringNotContainsString('public', $cache_control);
 
     // 3: a GPC visitor gets the signal variant, not the cached one.
     $this->getSession()->setRequestHeader('Sec-GPC', '1');

@@ -245,6 +245,62 @@ final class AdapterTest extends KernelTestBase {
   }
 
   /**
+   * Tests Klaro's "block unknown resources" service.
+   *
+   * With block_unknown on, Klaro adds a service of its own, unknown_app, in
+   * its "External content" purpose (KlaroHelper::getApps()), and holds back
+   * every external script and iframe it cannot match to another service
+   * until the visitor consents to it. Selecting that purpose must keep it off
+   * for GPC visitors, as it does every other service in a selected purpose.
+   */
+  public function testKlaroUnknownResources(): void {
+    $this->enable(['klaro', 'global_privacy_control_klaro']);
+    $this->config('global_privacy_control_klaro.settings')->set('groups', ['external_content'])->set('services', [])->save();
+    $adapter = $this->adapter('klaro');
+    $this->assertNotContains('unknown_app', $adapter->getBlockedIds(), 'Klaro holds nothing back as unknown while block_unknown is off.');
+    $this->assertArrayNotHasKey('unknown_app', $adapter->getServiceOptions());
+
+    $this->config('klaro.settings')->set('block_unknown', TRUE)->save();
+    $klaro_services = array_keys(\Drupal::service('klaro.helper')->getApps());
+    $this->assertContains('unknown_app', $klaro_services, 'Klaro offers the unknown resources as a service.');
+    $this->assertContains('unknown_app', $adapter->getBlockedIds(), 'The selected purpose covers the unknown resources.');
+    $this->assertSame('Unknown services', $adapter->getServiceOptions()['unknown_app'], 'It can be selected on its own.');
+    $this->config('global_privacy_control_klaro.settings')->set('groups', [])->set('services', ['unknown_app'])->save();
+    $this->assertSame(['unknown_app'], $adapter->getBlockedIds());
+    $this->assertArrayNotHasKey('adapter_klaro_unknown', $this->byId($adapter->checkStatus()), 'It is not a missing selection.');
+    // The browser settings follow block_unknown.
+    $this->assertContains('config:klaro.settings', $adapter->getCacheableMetadata()->getCacheTags());
+  }
+
+  /**
+   * Tests that switching off Klaro's automatic script handling is reported.
+   *
+   * Klaro's klaro_js_alter() and klaro_page_attachments_alter() hold back
+   * the scripts of a service only while "Process js_alter" and "Process
+   * page_attachments" are on. Without them, a script that a library or the
+   * page head attaches runs for every visitor, GPC visitors included.
+   */
+  public function testKlaroAutomaticAttribution(): void {
+    $this->enable(['klaro', 'global_privacy_control_klaro']);
+    $this->installConfig(['user']);
+    foreach ([RoleInterface::ANONYMOUS_ID, RoleInterface::AUTHENTICATED_ID] as $role_id) {
+      Role::load($role_id)?->grantPermission('use klaro')->save();
+    }
+    $this->createApp('acme_ads', 'Acme Ads', TRUE, 'advertising', -10);
+    $adapter = $this->adapter('klaro');
+    $this->assertArrayNotHasKey('adapter_klaro_attribution', $this->byId($adapter->checkStatus()));
+
+    $this->config('klaro.settings')->set('auto_decorate_js_alter', FALSE)->save();
+    $finding = $this->byId($adapter->checkStatus())['adapter_klaro_attribution'] ?? NULL;
+    $this->assertNotNull($finding, 'Klaro no longer holding back library scripts is reported.');
+    $this->assertSame(RequirementSeverity::Warning, $finding->severity);
+    $this->assertStringContainsString('Acme Ads', (string) $finding->description);
+
+    $this->config('klaro.settings')->set('auto_decorate_js_alter', TRUE)->set('auto_decorate_page_attachments', FALSE)->save();
+    $this->assertArrayHasKey('adapter_klaro_attribution', $this->byId($adapter->checkStatus()));
+  }
+
+  /**
    * Tests the EU Cookie Compliance adapter.
    */
   public function testEuCookieCompliance(): void {
@@ -351,7 +407,7 @@ final class AdapterTest extends KernelTestBase {
     ], $adapter->getClientSettings());
 
     $findings = $this->byId($adapter->checkStatus());
-    $this->assertSame(RequirementSeverity::Warning, $findings['adapter_cookies_widget']->severity);
+    $this->assertSame(RequirementSeverity::Error, $findings['adapter_cookies_widget']->severity);
     $this->assertArrayNotHasKey('adapter_cookies_always_on', $findings);
 
     $this->config('global_privacy_control_cookies.settings')->set('services', ['northwind_stats'])->save();
@@ -387,6 +443,102 @@ final class AdapterTest extends KernelTestBase {
     $library = \Drupal::service('library.discovery')->getLibraryByName('cookies', 'cookiesjsr.conf');
     $this->assertIsArray($library);
     $this->assertContains('global_privacy_control_cookies/adapter', $library['dependencies']);
+  }
+
+  /**
+   * Tests that the COOKiES widget check follows the block COOKiES uses.
+   *
+   * CookiesKnockOutService takes the first "COOKiES UI" block of the theme,
+   * enabled or not, and decides on that block's access alone. Another block
+   * that is enabled and shown everywhere does not make it hold anything back.
+   */
+  public function testCookiesWidgetBlockCookiesUses(): void {
+    static::skipWithoutConsentManager('cookies');
+    $this->enable(['cookies', 'global_privacy_control_cookies']);
+    \Drupal::service('entity_type.manager')->getStorage('cookies_service')->create([
+      'id' => 'acme_ads',
+      'label' => 'Acme Ads',
+      'group' => 'marketing',
+      'consentRequired' => TRUE,
+      'info' => ['value' => '', 'format' => 'plain_text'],
+    ])->save();
+    \Drupal::service('theme_installer')->install(['stark']);
+    $this->config('system.theme')->set('default', 'stark')->save();
+    $place = static function (string $id, bool $status): Block {
+      $block = Block::create([
+        'id' => $id,
+        'theme' => 'stark',
+        'region' => 'content',
+        'status' => $status,
+        'plugin' => 'cookies_ui_block',
+        'settings' => ['label' => 'COOKiES', 'label_display' => FALSE, 'provider' => 'cookies'],
+      ]);
+      $block->save();
+      return $block;
+    };
+    // Whether COOKiES itself holds services back for this visitor, asked
+    // afresh because its service keeps the first answer.
+    $holds_back = static function (): bool {
+      \Drupal::getContainer()->set('cookies.knock_out', NULL);
+      // Where COOKiES is absent (Drupal 12 for now) the analyzer cannot see
+      // the method; this test is skipped there.
+      // @phpstan-ignore method.notFound
+      return (bool) \Drupal::service('cookies.knock_out')->doKnockOut();
+    };
+
+    // A disabled block first, then an enabled one shown everywhere: COOKiES
+    // looks at the first only, and holds back nothing at all, for anyone.
+    $first = $place('acme_cookies_ui', FALSE);
+    $place('northwind_cookies_ui', TRUE);
+    $this->assertFalse($holds_back(), 'COOKiES decides on the disabled block.');
+    $findings = $this->cookiesWidgetFindings();
+    $this->assertArrayHasKey('adapter_cookies_widget', $findings, 'A disabled first block is reported.');
+    $this->assertSame(RequirementSeverity::Error, $findings['adapter_cookies_widget']->severity);
+    $this->assertStringContainsString('acme_cookies_ui', (string) $findings['adapter_cookies_widget']->description);
+
+    // The first block enabled but shown only to signed-in users: anonymous
+    // visitors get every service, whatever the second block shows.
+    $first->setStatus(TRUE);
+    $first->setVisibilityConfig('user_role', [
+      'id' => 'user_role',
+      'roles' => ['authenticated' => 'authenticated'],
+      'negate' => FALSE,
+      'context_mapping' => ['user' => '@user.current_user_context:current_user'],
+    ]);
+    $first->save();
+    $this->assertFalse($holds_back(), 'COOKiES holds nothing back for an anonymous visitor.');
+    $findings = $this->cookiesWidgetFindings();
+    $this->assertArrayHasKey('adapter_cookies_widget_visibility', $findings, 'The conditions of the block COOKiES uses are reported.');
+    $this->assertArrayNotHasKey('adapter_cookies_widget', $findings);
+
+    // Only the block shown everywhere: COOKiES holds back, and the report is
+    // quiet.
+    $first->delete();
+    $this->assertTrue($holds_back());
+    $this->assertSame([], $this->cookiesWidgetFindings());
+
+    // No block at all: COOKiES holds back nothing, which is an error, as
+    // "Klaro is not active" is.
+    Block::load('northwind_cookies_ui')?->delete();
+    $this->assertFalse($holds_back());
+    $findings = $this->cookiesWidgetFindings();
+    $this->assertArrayHasKey('adapter_cookies_widget', $findings);
+    $this->assertSame(RequirementSeverity::Error, $findings['adapter_cookies_widget']->severity);
+  }
+
+  /**
+   * Returns the findings about the COOKiES widget block, read afresh.
+   *
+   * @return array<string, \Drupal\global_privacy_control\Status\StatusItem>
+   *   Findings keyed by ID.
+   *
+   * @phpstan-impure
+   */
+  protected function cookiesWidgetFindings(): array {
+    return array_intersect_key(
+      $this->byId($this->adapter('cookies')->checkStatus()),
+      array_flip(['adapter_cookies_widget', 'adapter_cookies_widget_visibility']),
+    );
   }
 
   /**
@@ -433,6 +585,15 @@ final class AdapterTest extends KernelTestBase {
     $this->config('system.theme')->set('default', 'stark')->save();
     $this->placeBlock();
     $this->assertSame(RequirementSeverity::OK, $this->byId($this->check())['notice']->severity);
+
+    // Consent Mode with every type unchecked denies nothing: it is neither
+    // "OK" nor something that enforces the signal.
+    $this->config('global_privacy_control.settings')->set('consent_mode.enabled', TRUE)->set('consent_mode.types', [])->save();
+    $findings = $this->byId($this->check());
+    $this->assertNotSame(RequirementSeverity::OK, $findings['consent_mode']->severity, 'Consent Mode that denies no type is not reported as working.');
+    $this->assertSame(RequirementSeverity::Error, $findings['nothing_enforced']->severity);
+    $this->config('global_privacy_control.settings')->set('consent_mode.types', ['ad_storage'])->save();
+    $this->assertSame(RequirementSeverity::OK, $this->byId($this->check())['consent_mode']->severity);
 
     // Switched off, it says so and nothing else.
     $this->config('global_privacy_control.settings')->set('enabled', FALSE)->save();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\global_privacy_control\Functional;
 
+use Drupal\language\Entity\ConfigurableLanguage;
 use Drupal\Tests\BrowserTestBase;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -105,6 +106,32 @@ final class WellKnownTest extends BrowserTestBase {
     $this->config('global_privacy_control.settings')->set('enabled', FALSE)->save();
     $this->drupalGet('/global-privacy-control/policy.json');
     $this->assertSame(['enabled' => FALSE], json_decode($this->getSession()->getPage()->getContent(), TRUE));
+  }
+
+  /**
+   * Tests the resource where every language has a URL prefix.
+   *
+   * User agents ask for /.well-known/gpc.json with no language prefix, so it
+   * must be served there, with the same content, even when the default
+   * language has a prefix.
+   */
+  public function testLanguagePrefixes(): void {
+    \Drupal::service('module_installer')->install(['language']);
+    ConfigurableLanguage::createFromLangcode('fr')->save();
+    $this->config('language.negotiation')->set('url.prefixes', ['en' => 'en', 'fr' => 'fr'])->save();
+    $this->config('global_privacy_control.settings')
+      ->set('well_known.enabled', TRUE)
+      ->set('well_known.last_update', '2026-11-01')
+      ->save();
+    $this->rebuildAll();
+
+    // Absolute URLs, so no outbound path processing adds a prefix.
+    foreach (['', '/en', '/fr'] as $prefix) {
+      $this->drupalGet($this->baseUrl . $prefix . '/.well-known/gpc.json');
+      $this->assertSession()->statusCodeEquals(200);
+      $this->assertSame($this->baseUrl . $prefix . '/.well-known/gpc.json', $this->getUrl(), 'Not redirected.');
+      $this->assertSame(['gpc' => TRUE, 'lastUpdate' => '2026-11-01'], json_decode($this->getSession()->getPage()->getContent(), TRUE));
+    }
   }
 
   /**
